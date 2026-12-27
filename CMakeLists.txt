@@ -32,6 +32,7 @@ set(RUNTIME_SOURCES
     src/runtime/hle_jmp.c
     src/runtime/hle_libc.c
     src/runtime/hle_sdl12.c
+    src/runtime/ps_pad.c
     src/runtime/hle_gl.c
     src/runtime/hle_openal.c
     src/runtime/hle_bink.c
@@ -71,6 +72,7 @@ set_source_files_properties(${GEN_SOURCES} PROPERTIES COMPILE_OPTIONS "${RECOMP_
 set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/gen/recomp_00.c" PROPERTIES COMPILE_OPTIONS "-O3;-fno-strict-aliasing;-fno-math-errno;-fno-trapping-math;-Wno-unused-variable;-Wno-unused-but-set-variable;-Wno-unused-function;-Wno-unused-label;-Wno-parentheses;-Wno-shift-negative-value")
 set_source_files_properties(${RUNTIME_SOURCES} PROPERTIES COMPILE_OPTIONS "-O3;-fno-strict-aliasing;-fno-math-errno;-fno-trapping-math")
 
+target_link_options(psychonauts_recomp PRIVATE -Wl,--wrap=fn_082dfca9)
 target_compile_options(psychonauts_recomp PRIVATE
     $<$<COMPILE_LANGUAGE:C>:-fno-strict-aliasing>
     $<$<COMPILE_LANGUAGE:C>:-Wall>

@@ -26,7 +26,8 @@ typedef enum RecompVoiceLang {
 typedef enum RecompButtonIcons {
     RECOMP_ICONS_SWITCH = 0,
     RECOMP_ICONS_XBOX   = 1,
-    RECOMP_ICONS_PC     = 2
+    RECOMP_ICONS_PC     = 2,
+    RECOMP_ICONS_PS     = 3
 } RecompButtonIcons;
 
 typedef enum RecompGyroMode {
@@ -69,6 +70,8 @@ typedef struct RecompSettings {
     bool has_ru_voice;
     bool has_sw_icons;
     bool has_xb_icons;
+    bool has_ps_icons;
+    bool adaptive_triggers;
 } RecompSettings;
 
 void recomp_settings_load(const char* game_dir);

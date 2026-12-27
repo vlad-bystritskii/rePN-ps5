@@ -840,6 +840,10 @@ static bool vfs_resolve_path_uncached(const char* guest_path, char* out_host_pat
                 vfs_try_override("WorkResource/Textures/Icons/UI_Icons/IconPrefsSwitch.ini", out_host_path, out_sz)) {
                 return true;
             }
+            if (st->button_icons == RECOMP_ICONS_PS &&
+                vfs_try_override("WorkResource/Textures/Icons/UI_Icons/IconPrefsPS.ini", out_host_path, out_sz)) {
+                return true;
+            }
             if (st->button_icons == RECOMP_ICONS_XBOX &&
                 vfs_try_override("WorkResource/Textures/Icons/UI_Icons/IconPrefsXbox.ini", out_host_path, out_sz)) {
                 return true;

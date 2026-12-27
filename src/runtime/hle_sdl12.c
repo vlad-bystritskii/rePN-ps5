@@ -1,4 +1,6 @@
 #include "runtime/cpu.h"
+#include "runtime/ps_pad.h"
+#include "runtime/vpad.h"
 #include "runtime/launcher_ui.h"
 #include "runtime/memory.h"
 #include "runtime/postfx.h"
@@ -433,6 +435,15 @@ void imp_SDL_SetVideoMode(CPUContext* ctx) {
     ctx->eax = g_guest_screen;
 }
 
+/* IsInputFromJoystick(PHYSICAL_INPUT), called only by GameApp::ReplaceButtonTokens: with app+0xDE set, that shows the
+ * first of an action's two bindings that is NOT the pad's. With pad prompts on, the answer is turned round, so the
+ * pad's binding is the one shown. Linked with --wrap (CMakeLists.txt). */
+void __real_fn_082dfca9(CPUContext* ctx, uint8_t* guest_memory);
+void __wrap_fn_082dfca9(CPUContext* ctx, uint8_t* guest_memory) {
+    __real_fn_082dfca9(ctx, guest_memory);
+    if (recomp_settings_get()->button_icons != RECOMP_ICONS_PC) ctx->eax ^= 1u;
+}
+
 static void apply_engine_runtime_hooks(void) {
     uint32_t app = mem_r32(0x086AEEE0u);
     if (app < 0x08048000u || app >= 0x3F000000u) return;
@@ -538,7 +549,11 @@ static inline uint64_t sdl_prof_tick(void) {
 #endif
 }
 
+static bool recomp_sdl_in_focus(void);
 void imp_SDL_GL_SwapBuffers(CPUContext* ctx) {
+#ifndef __SWITCH__
+    ps_pad_frame(recomp_sdl_in_focus());
+#endif
     (void)ctx;
     g_frame_count++;
 #ifdef __SWITCH__
@@ -655,6 +670,7 @@ static uint32_t g_last_raw_ticks = 0;
 static uint32_t g_ticks_sleep_off = 0;
 static uint32_t g_paused_ticks = 0;
 static bool     g_sdl_focused = true;
+static bool recomp_sdl_in_focus(void) { return g_sdl_focused; }
 static float    g_gyro_rem_x = 0.0f;
 static float    g_gyro_rem_y = 0.0f;
 static uint32_t g_gyro_prev_ms = 0;
@@ -749,25 +765,6 @@ static uint32_t synth_key_pop(void) {
     return sym;
 }
 
-/* Unified virtual button mask bits (used on both Switch & host RECOMP_SIM_GAMEPAD=1) */
-enum {
-    VPAD_A      = 1u << 0,
-    VPAD_B      = 1u << 1,
-    VPAD_X      = 1u << 2,
-    VPAD_Y      = 1u << 3,
-    VPAD_L      = 1u << 4,
-    VPAD_R      = 1u << 5,
-    VPAD_ZL     = 1u << 6,
-    VPAD_ZR     = 1u << 7,
-    VPAD_PLUS   = 1u << 8,
-    VPAD_MINUS  = 1u << 9,
-    VPAD_L3     = 1u << 10,
-    VPAD_R3     = 1u << 11,
-    VPAD_UP     = 1u << 12,
-    VPAD_RIGHT  = 1u << 13,
-    VPAD_DOWN   = 1u << 14,
-    VPAD_LEFT   = 1u << 15,
-};
 
 #ifdef __SWITCH__
 static PadState g_nx_pad;
@@ -951,6 +948,7 @@ static void sim_read_vpad(uint32_t* out_mask, int16_t* lx, int16_t* ly, int16_t*
     if (ly) *ly = clamp_i16(ay);
     if (rx) *rx = clamp_i16(cx);
     if (ry) *ry = clamp_i16(cy);
+    ps_pad_read(out_mask, lx, ly, rx, ry);
 }
 
 static bool sim_read_gyro(float* out_vx, float* out_vy, float* out_vz) {
@@ -1074,7 +1072,7 @@ static bool is_virtual_nx_active(void) {
     return true;
 #else
     init_sim_gamepad();
-    return g_sim_enabled;
+    return g_sim_enabled || ps_pad_active();
 #endif
 }
 
@@ -1127,7 +1125,9 @@ static void process_vpad_keyboard_shortcuts(void) {
 }
 
 void recomp_sdl_shutdown_rumble(void) {
-#ifdef __SWITCH__
+#ifndef __SWITCH__
+    ps_pad_rumble(0.0f, 0.0f);
+#else
     g_vib_prev_key = 0xFFFFFFFFu;
     if (g_vib_inited && g_vib_count > 0) {
         HidVibrationValue zero[4];
@@ -1310,7 +1310,9 @@ void imp_DFXInputSetState(CPUContext* ctx) {
     if (low > 1.0f) low = 1.0f;
     if (high < 0.0f) high = 0.0f;
     if (high > 1.0f) high = 1.0f;
-#ifdef __SWITCH__
+#ifndef __SWITCH__
+    ps_pad_rumble(low, high);
+#else
     switch_init_vibration();
     if (g_vib_count <= 0) return;
     uint32_t qlow = (uint32_t)(low * 100.0f);
@@ -1477,6 +1479,7 @@ void imp_SDL_JoystickOpen(CPUContext* ctx) {
     int idx = (int)arg32(ctx, 0);
     if (idx < 0 || idx >= 8) { ctx->eax = 0; return; }
     if (idx == 0 && is_virtual_nx_active()) {
+        if (!g_joys[0].open) fprintf(stderr, "[pad] the game opened the virtual pad\n");
         g_joys[0].open = true;
         ctx->eax = 0x08760000u;
         return;

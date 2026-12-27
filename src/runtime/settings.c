@@ -92,6 +92,7 @@ static RecompButtonIcons parse_icons(const char* v, RecompButtonIcons def) {
     if (!v || !*v) return def;
     if (strcasecmp(v, "switch") == 0 || strcasecmp(v, "nx") == 0) return RECOMP_ICONS_SWITCH;
     if (strcasecmp(v, "xbox") == 0 || strcasecmp(v, "xb") == 0)   return RECOMP_ICONS_XBOX;
+    if (strcasecmp(v, "ps") == 0 || strcasecmp(v, "playstation") == 0) return RECOMP_ICONS_PS;
     if (strcasecmp(v, "pc") == 0)                                 return RECOMP_ICONS_PC;
     return def;
 }
@@ -172,6 +173,8 @@ static void probe_capabilities(const char* game_dir) {
         game_dir, "WorkResource/Sounds_Russian/commonvoice.isb");
     g_settings.has_sw_icons = file_exists_ci_approx(
         game_dir, "WorkResource/Textures/Icons/UI_Icons/IconPrefsSwitch.ini");
+    g_settings.has_ps_icons = file_exists_ci_approx(
+        game_dir, "WorkResource/Textures/Icons/UI_Icons/IconPrefsPS.ini");
     g_settings.has_xb_icons = file_exists_ci_approx(
         game_dir, "WorkResource/Textures/Icons/UI_Icons/IconPrefsXbox.ini");
 }
@@ -185,6 +188,9 @@ static void clamp_to_available_assets(void) {
     }
     if (g_settings.voice_lang == RECOMP_VOICE_RU_BUKA && !g_settings.has_ru_voice) {
         g_settings.voice_lang = RECOMP_VOICE_EN;
+    }
+    if (g_settings.button_icons == RECOMP_ICONS_PS && !g_settings.has_ps_icons) {
+        g_settings.button_icons = RECOMP_ICONS_PC;
     }
     if (g_settings.button_icons == RECOMP_ICONS_SWITCH && !g_settings.has_sw_icons) {
         g_settings.button_icons = g_settings.has_xb_icons ? RECOMP_ICONS_XBOX : RECOMP_ICONS_PC;
@@ -203,7 +209,9 @@ void recomp_settings_load(const char* game_dir) {
     g_settings.text_lang = g_settings.has_ru_patched ? RECOMP_TEXT_RU_PATCHED
                          : (g_settings.has_ru_buka ? RECOMP_TEXT_RU_BUKA : RECOMP_TEXT_EN);
     g_settings.voice_lang = g_settings.has_ru_voice ? RECOMP_VOICE_RU_BUKA : RECOMP_VOICE_EN;
-    g_settings.button_icons = g_settings.has_sw_icons ? RECOMP_ICONS_SWITCH
+    g_settings.adaptive_triggers = true;
+    g_settings.button_icons = g_settings.has_ps_icons ? RECOMP_ICONS_PS
+                            : g_settings.has_sw_icons ? RECOMP_ICONS_SWITCH
                             : (g_settings.has_xb_icons ? RECOMP_ICONS_XBOX : RECOMP_ICONS_PC);
     g_settings.gyro_mode = RECOMP_GYRO_AIM_MED;
     g_settings.aniso_level = 16;
@@ -241,6 +249,8 @@ void recomp_settings_load(const char* game_dir) {
                 g_settings.text_lang = parse_text_lang(v, g_settings.text_lang);
             } else if (strcasecmp(k, "voice_lang") == 0) {
                 g_settings.voice_lang = parse_voice_lang(v, g_settings.voice_lang);
+            } else if (strcasecmp(k, "adaptive_triggers") == 0) {
+                g_settings.adaptive_triggers = atoi(v) != 0;
             } else if (strcasecmp(k, "button_icons") == 0) {
                 g_settings.button_icons = parse_icons(v, g_settings.button_icons);
             } else if (strcasecmp(k, "gyro") == 0) {
@@ -344,6 +354,7 @@ static const char* icons_str(RecompButtonIcons b) {
     switch (b) {
         case RECOMP_ICONS_SWITCH: return "switch";
         case RECOMP_ICONS_XBOX:   return "xbox";
+        case RECOMP_ICONS_PS:     return "ps";
         default:                  return "pc";
     }
 }
@@ -377,6 +388,7 @@ bool recomp_settings_save(const char* game_dir) {
             "ui_lang=%s\n"
             "text_lang=%s\n"
             "voice_lang=%s\n"
+            "adaptive_triggers=%d\n"
             "button_icons=%s\n"
             "gyro=%s\n"
             "anisotropic=%d\n"
@@ -395,6 +407,7 @@ bool recomp_settings_save(const char* game_dir) {
             ui_lang_str(g_settings.ui_lang),
             text_lang_str(g_settings.text_lang),
             voice_lang_str(g_settings.voice_lang),
+            (int)g_settings.adaptive_triggers,
             icons_str(g_settings.button_icons),
             gyro_str(g_settings.gyro_mode),
             g_settings.aniso_level,

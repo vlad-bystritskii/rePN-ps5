@@ -294,6 +294,7 @@ static const char* label_voice_lang(RecompVoiceLang v, bool en) {
 static const char* label_icons(RecompButtonIcons b, bool en) {
     switch (b) {
         case RECOMP_ICONS_SWITCH: return "Nintendo Switch (B/A/Y/X, +/-, ZL/ZR)";
+        case RECOMP_ICONS_PS:     return "PlayStation (DualSense / DualShock)";
         case RECOMP_ICONS_XBOX:   return en ? "Xbox (Colored A/B/X/Y)" : "Xbox (A/B/X/Y цветные)";
         default:                  return en ? "PC (Keyboard & Mouse)" : "ПК (Клавиатура и мышь)";
     }
@@ -350,8 +351,9 @@ static void cycle_voice_lang(RecompSettings* s) {
 }
 
 static void cycle_icons(RecompSettings* s, int dir) {
-    RecompButtonIcons opts[3];
+    RecompButtonIcons opts[4];
     int n = 0;
+    if (s->has_ps_icons) opts[n++] = RECOMP_ICONS_PS;
     if (s->has_sw_icons) opts[n++] = RECOMP_ICONS_SWITCH;
     if (s->has_xb_icons) opts[n++] = RECOMP_ICONS_XBOX;
     opts[n++] = RECOMP_ICONS_PC;
@@ -858,7 +860,7 @@ void launcher_ui_run(const char* game_dir) {
             auto_timer = false;
             mut->text_lang = mut->has_ru_patched ? RECOMP_TEXT_RU_PATCHED : RECOMP_TEXT_EN;
             mut->voice_lang = mut->has_ru_voice ? RECOMP_VOICE_RU_BUKA : RECOMP_VOICE_EN;
-            mut->button_icons = mut->has_sw_icons ? RECOMP_ICONS_SWITCH : RECOMP_ICONS_PC;
+            mut->button_icons = mut->has_ps_icons ? RECOMP_ICONS_PS : mut->has_sw_icons ? RECOMP_ICONS_SWITCH : RECOMP_ICONS_PC;
             mut->widescreen = true;
             mut->res_mode = RECOMP_RES_AUTO;
             mut->aniso_level = 16;
