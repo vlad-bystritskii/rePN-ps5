@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifndef __SWITCH__
+#if !defined(__SWITCH__) && !defined(__PROSPERO__)
 #include <signal.h>
 #include <sys/time.h>
 #include <ucontext.h>
@@ -240,7 +240,7 @@ int main(int argc, char** argv) {
     } else {
         recomp_set_game_dir(default_dir);
     }
-#ifndef __SWITCH__
+#if !defined(__SWITCH__) && !defined(__PROSPERO__)
     {
         const char* psf = getenv("RECOMP_PROF_START_FRAME");
         if (psf && atoi(psf) > 0) g_prof_start_frame = (uint64_t)atoll(psf);

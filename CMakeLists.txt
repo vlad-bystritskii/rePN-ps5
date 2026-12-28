@@ -41,6 +41,8 @@ set(RUNTIME_SOURCES
 
 if(IS_SWITCH)
     list(APPEND RUNTIME_SOURCES src/runtime/fiber_aarch64.S)
+else()
+    list(APPEND RUNTIME_SOURCES src/runtime/fiber_x86_64.S)
 endif()
 
 add_executable(psychonauts_recomp

@@ -113,6 +113,9 @@ void recomp_resolve_target_resolution(int* out_w, int* out_h) {
             w = 1920;
             h = 1080;
         }
+#elif defined(__PROSPERO__)
+        w = 1920;
+        h = 1080;
 #endif
     }
     if (out_w) *out_w = w;
@@ -619,11 +622,11 @@ void imp_SDL_GL_SwapBuffers(CPUContext* ctx) {
         g_prev_swap_ms = 0;
     }
     recomp_sdl_apply_operation_mode_if_needed();
-#ifndef __SWITCH__
+#if !defined(__SWITCH__) && !defined(__PROSPERO__)
     recomp_host_prof_frame(g_frame_count);
 #endif
     if (g_max_frames > 0 && g_frame_count >= g_max_frames) {
-#ifndef __SWITCH__
+#if !defined(__SWITCH__) && !defined(__PROSPERO__)
         recomp_host_prof_dump();
 #endif
         fprintf(stderr, "[sdl] Reached RECOMP_MAX_FRAMES (%llu), exiting.\n",

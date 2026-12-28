@@ -1,0 +1,145 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index fc21950..86eb511 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1482,7 +1482,6 @@ elseif(PS5)
+     set(SOURCE_FILES ${SOURCE_FILES} ${PS5_AUDIO_SOURCES})
+     set(HAVE_SDL_AUDIO TRUE)
+     list(APPEND EXTRA_LIBS SceAudioOut)
+-    list(APPEND EXTRA_LIBS samplerate) # FIXME
+   endif()
+   if (SDL_VIDEO)
+     set(SDL_VIDEO_DRIVER_PS5 1)
+@@ -1492,7 +1491,6 @@ elseif(PS5)
+     list(APPEND EXTRA_LIBS SceVideoOut SceKeyboard SceImeDialog SceUserService SceSystemService)
+     if(SDL_OPENGL)
+       set(SDL_VIDEO_OPENGL 1)
+-      set(SDL_VIDEO_OPENGL_OSMESA 1)
+       set(HAVE_OPENGL TRUE)
+     endif()
+   endif()
+diff --git a/src/joystick/ps5/SDL_ps5joystick.c b/src/joystick/ps5/SDL_ps5joystick.c
+index 47094ec..8c3fdcf 100644
+--- a/src/joystick/ps5/SDL_ps5joystick.c
++++ b/src/joystick/ps5/SDL_ps5joystick.c
+@@ -49,6 +49,7 @@ typedef struct PS5_PadContext
+     SDL_JoystickGUID global_id;
+     SDL_JoystickID instance_id;
+     PS5_PadData pad;
++    SDL_bool fresh; /* just opened: every axis is reported once, a trigger at rest included */
+ } PS5_PadContext;
+ 
+ static PS5_PadContext pad_ctx[PS5_MAX_USERS];
+@@ -201,31 +202,33 @@ static void PS5_JoystickUpdate(SDL_Joystick *joystick)
+     }
+ 
+     // Axes
+-    if (ctx->pad.leftStick.x != pad.leftStick.x) {
++    if (ctx->fresh || ctx->pad.leftStick.x != pad.leftStick.x) {
+         SDL_PrivateJoystickAxis(joystick, PS5_PAD_AXIS_LX,
+                                 analog_map[pad.leftStick.x]);
+     }
+-    if (ctx->pad.leftStick.y != pad.leftStick.y) {
++    if (ctx->fresh || ctx->pad.leftStick.y != pad.leftStick.y) {
+         SDL_PrivateJoystickAxis(joystick, PS5_PAD_AXIS_LY,
+                                 analog_map[pad.leftStick.y]);
+     }
+-    if (ctx->pad.rightStick.x != pad.rightStick.x) {
++    if (ctx->fresh || ctx->pad.rightStick.x != pad.rightStick.x) {
+         SDL_PrivateJoystickAxis(joystick, PS5_PAD_AXIS_RX,
+                                 analog_map[pad.rightStick.x]);
+     }
+-    if (ctx->pad.rightStick.y != pad.rightStick.y) {
++    if (ctx->fresh || ctx->pad.rightStick.y != pad.rightStick.y) {
+         SDL_PrivateJoystickAxis(joystick, PS5_PAD_AXIS_RY,
+                                 analog_map[pad.rightStick.y]);
+     }
+-    if (ctx->pad.analogButtons.l2 != pad.analogButtons.l2) {
++    if (ctx->fresh || ctx->pad.analogButtons.l2 != pad.analogButtons.l2) {
+         SDL_PrivateJoystickAxis(joystick, PS5_PAD_AXIS_L2,
+                                 analog_map[pad.analogButtons.l2]);
+     }
+-    if (ctx->pad.analogButtons.r2 != pad.analogButtons.r2) {
++    if (ctx->fresh || ctx->pad.analogButtons.r2 != pad.analogButtons.r2) {
+         SDL_PrivateJoystickAxis(joystick, PS5_PAD_AXIS_R2,
+                                 analog_map[pad.analogButtons.r2]);
+     }
+ 
++    ctx->fresh = SDL_FALSE;
++
+     // Buttons
+     btn_change = ctx->pad.buttons ^ pad.buttons;
+     if (btn_change) {
+@@ -337,6 +340,7 @@ static int PS5_JoystickOpen(SDL_Joystick *joystick, int device_index)
+         return SDL_SetError("scePadSetVibration: 0x%08x", err);
+     }
+ 
++    pad_ctx[device_index].fresh = SDL_TRUE;
+     joystick->nbuttons = SDL_arraysize(btn_map);
+     joystick->naxes = 6;
+     joystick->nhats = 1;
+@@ -452,7 +456,36 @@ static int PS5_JoystickRumbleTriggers(SDL_Joystick *joystick, Uint16 left,
+ static int
+ PS5_JoystickSendEffect(SDL_Joystick *joystick, const void *data, int size)
+ {
+-    return SDL_Unsupported();
++    /* The DualSense's own output report, as SDL's HIDAPI driver takes it: R2's effect is at 10, L2's at 21 */
++    const Uint8 *report = (const Uint8 *)data;
++    PS5_PadContext *ctx = PS5_JoystickGetPadContext(joystick);
++    PS5_PadTriggerEffect effect;
++    int err;
++
++    if (!ctx || size < 32) {
++        return SDL_SetError("PS5_JoystickSendEffect: no pad or a short report");
++    }
++    SDL_zero(effect);
++    for (int i = 0; i < 2; i++) {
++        const Uint8 *in = report + (i == 0 ? 21 : 10);
++        PS5_PadTriggerCommand *out = &effect.command[i];
++        if (!(report[0] & (i == 0 ? 0x08 : 0x04))) {
++            continue;
++        }
++        effect.mask |= 1 << i;
++        if (in[0] == 0x01) {
++            out->mode = 1;
++            out->data[0] = in[1] * 9 / 255;
++            out->data[1] = (in[2] * 8 + 254) / 255;
++        } else if (in[0] == 0x06) {
++            out->mode = 3;
++            out->data[0] = in[3] * 9 / 255;
++            out->data[1] = SDL_min((in[2] * 8 + 62) / 63, 8);
++            out->data[2] = in[1];
++        }
++    }
++    err = scePadSetTriggerEffect(ctx->handle, &effect);
++    return err ? SDL_SetError("scePadSetTriggerEffect: 0x%08x", err) : 0;
+ }
+ 
+ static int
+diff --git a/src/joystick/ps5/SDL_ps5joystick.h b/src/joystick/ps5/SDL_ps5joystick.h
+index 294a266..1901eeb 100644
+--- a/src/joystick/ps5/SDL_ps5joystick.h
++++ b/src/joystick/ps5/SDL_ps5joystick.h
+@@ -102,6 +102,22 @@ int scePadSetVibrationMode(int handle, int mode);
+ int scePadSetVibration(int handle, const PS5_PadVibration* vib);
+ int scePadClose(int handle);
+ 
++/* The adaptive triggers. mask: 1 - L2, 2 - R2; command[0] is L2's, command[1] R2's.
++ * mode: 0 off, 1 resistance (position 0..9, strength 0..8), 3 vibration (position 0..9, amplitude 0..8, frequency Hz). */
++typedef struct PS5_PadTriggerCommand {
++    uint32_t mode;
++    uint8_t padding[4];
++    uint8_t data[48];
++} PS5_PadTriggerCommand;
++
++typedef struct PS5_PadTriggerEffect {
++    uint8_t mask;
++    uint8_t padding[7];
++    PS5_PadTriggerCommand command[2];
++} PS5_PadTriggerEffect;
++
++int scePadSetTriggerEffect(int handle, const PS5_PadTriggerEffect *effect);
++
+ int sceUserServiceInitialize(void *);
+ int sceUserServiceGetLoginUserIdList(int userId[4]);
+ int sceUserServiceGetUserName(int userId, char* name, size_t size);

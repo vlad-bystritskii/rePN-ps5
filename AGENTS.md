@@ -5,22 +5,38 @@
 
 ## Сейчас (на 28.12.2026)
 
-- **Работает в Linux на ПК:** ролики, меню, запуск новой игры, 3D-сцены. Дальше первой сцены не проверяли. Звук и видеокарту не проверяли: запускали без звука, рисовал процессор.
+- **Собрана под PS5** (`PPSA98128`), папка с файлами игры — `D:\ps5dev\console\PPSA98128`. **На консоли ни разу не запускалась:** PS5 ещё не взломана.
+- **В Linux на ПК** проходит ролики, меню, создание профиля и доходит до речи тренера в домике. Дальше не проверяли. Звук и видеокарту не проверяли: запускали без звука, рисовал процессор.
 - **Значки и раскладка PlayStation** есть; значок креста проверен на экране, ввод — виртуальным падом. Настоящий DualSense, вибрация, триггеры — не проверены.
-- **Под PS5 ещё не собиралась.** Русского нет.
+- Русского нет.
+
+## Как устроена версия для PS5
+
+- **Картинка:** OpenGL → Mesa Zink → RADV. Патч Mesa — `ps5/patches/ps5-mesa-zink.patch` (из xash3d-ps5). SDL2 — ps5-payload-dev/SDL с моим видеодрайвером `ps5/sdl2/SDL_ps5video.c`
+  поверх EGL. Рисует в 1080p, на экран растягивается до 4K; выше — `SDL_PS5_RESOLUTION` в `ps5_startup.c` и `recomp_resolve_target_resolution`. 120 Гц выключены нарочно: физика привязана к кадрам.
+- **Память:** 1 ГБ прямой памяти одним куском (`memory.c`). **Контексты:** `fiber_x86_64.S`, один и тот же код в Linux и на PS5.
+- **Триггеры:** `ps5/patches/sdl2.patch` переводит отчёт DualSense в `scePadSetTriggerEffect`. Раскладка структуры — по памяти, не проверена.
+- **Запуск:** `ps5/src/ps5_startup.c` — журнал, перехват вылетов, пути. Лаунчер пропускается. Клавиатуры и ввода имени профиля нет.
 
 ## Что дальше, по порядку
 
-1. **OpenGL на PS5.** Игра рисует через OpenGL с GLSL 1.20 (`hle_gl.c`, `postfx.c`). Брать Mesa Zink поверх RADV; живой пример сборки — каталог `vulkan/` в
-   [xash3d-ps5](https://github.com/GordonProsperoMan/xash3d-ps5) (патч `patches/ps5-mesa-zink.patch`, `link_xash_zink.py`). RADV уже собран: `~/ps5/PS5_Vulkan`.
-2. **SDL2, OpenAL Soft, FFmpeg** под PS5. Драйверы экрана, звука и пада для SDL3 — в `pt-ps5/ps5/sdl`; здесь SDL2, их надо переделать или взять SDL2 из ps5-payload-dev/SDL.
-3. **Переключение контекстов:** `fiber_aarch64.S` — только Switch; проверить, чем пользуется Linux-сборка, и есть ли это на PS5.
-4. **Память:** рекомп резервирует 1 ГБ под 32-битную игру (`memory.c`).
-5. **Триггеры на PS5** — `scePadSetTriggerEffect`, не SDL. Потом сделать разными для сил: L2 и R2 — силы 2 и 3; какая сила на кнопке, искать по именам функций (`nm -C`, символы в файле игры есть).
-6. **Русский:** нужен архив «Русификатор_Текст_XXI век» от владельца. Таблицы `*_StringTable*.lub` → `WorkResource/Localization/Russian_Patched/`, шрифты → `Fonts_Russian_Patched/`.
-   Шрифтов в докачанной части архива не было. Владельцу нужен текст, озвучка — нет.
+1. **Первый запуск:** папку `PPSA98128` целиком — в `/data/homebrew/`. Журнал — `/data/homebrew/PPSA98128/data/psychonauts.log` (прошлый — `psychonauts-prev.log`).
+2. **Вылет:** в журнале строки `[crash]`: адреса и `_start`. Сдвиг загрузки = `_start` из журнала минус `_start` из `llvm-nm`; вычесть его и разобрать `llvm-symbolizer`
+   по `~/ps5/build/psychonauts/build/link/llvm-pie.elf` той же сборки.
+3. Первым делом проверить: картинку, запись в `/app0/data` и сохранения, звук, геймпад, скорость. Потом — 4K.
+4. **Русский:** нужен архив от владельца (Буки «Только текст» или «Русификатор_Текст_XXI век»). Таблицы `*_StringTable*.lub` → `WorkResource/Localization/Russian_Patched/`,
+   шрифты → `Fonts_Russian_Patched/`. Владельцу нужен текст, озвучка — нет.
+5. Триггеры разные для сил: L2 и R2 — силы 2 и 3; какая сила на кнопке, искать по именам функций (`nm -C`, символы в файле игры есть).
 
-Упаковку, линковку и запуск на PS5 брать из [pt-ps5](https://github.com/vlad-bystritskii/pt-ps5): там это уже собирается.
+## Собрать под PS5
+
+```powershell
+wsl -d Ubuntu-24.04 -u dev -- bash /mnt/d/ps5dev/repos/psychonauts-ps5/ps5/tools/build.sh
+wsl -d Ubuntu-24.04 -u dev -- bash /mnt/d/ps5dev/repos/psychonauts-ps5/ps5/tools/assemble.sh
+```
+
+`build.sh` — игра (полминуты с нуля), `assemble.sh` — папка для консоли. Библиотеки собираются отдельно и нужны заново, только если менялись патчи:
+`ps5/tools/build-zink.sh` (Mesa, около 3 минут) и `ps5/tools/build-deps.sh` (SDL2, OpenAL, FFmpeg, около 3 минут). Результаты — `~/ps5/build/{zink,deps,psychonauts}`.
 
 ## Где что на ПК
 
@@ -51,6 +67,10 @@ wsl -d Ubuntu-24.04 -u dev -- bash /mnt/d/ps5dev/repos/psychonauts-ps5/tools/pc/
 
 ## Грабли
 
+- Репозиторий клонируется по SSH с `core.autocrlf=false`: с CRLF патчи не ложатся.
+- `ps5-opengl`, откуда xash3d-ps5 берёт SDL2, на GitHub больше нет — поэтому видеодрайвер свой.
+- Игру линковать с SDK из `PS5_VulkanTemplate`: в SDK из `PS5_Vulkan` нет `ps5_localeconv` и `strcasestr`. Скрипт линковки такое не пропускает.
+- Любое имя, которое есть и в библиотеках консоли, надо прятать в `link-title.sh`, иначе упаковщик отказывает: «does not yet publish application exports».
 - `src/gen` — переведённый код игры, 83 МБ. **Не коммитить:** это код игры. Создаётся заново за минуту.
 - В `.gitignore` автора всё закрыто, кроме списка: новые файлы добавлять через `git add -f`.
 - capstone 4.0.2 требует `setuptools<80`.

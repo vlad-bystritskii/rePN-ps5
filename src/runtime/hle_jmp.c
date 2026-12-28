@@ -16,7 +16,7 @@ typedef struct FiberRegs {
 extern void recomp_aarch64_fiber_swap(FiberRegs* from, FiberRegs* to);
 extern void recomp_aarch64_fiber_trampoline(void);
 #else
-#include <ucontext.h>
+extern void recomp_x86_64_fiber_swap(void** save_sp, void* load_sp);
 #endif
 
 #define JMP_MAGIC 0x5245434F4D504A42ULL /* "RECOMPJB" */
@@ -38,7 +38,7 @@ typedef struct RecompFiber {
 #ifdef __SWITCH__
     FiberRegs regs;
 #else
-    ucontext_t uctx;
+    void* sp;
 #endif
 } RecompFiber;
 
@@ -67,7 +67,7 @@ static void fiber_swap(RecompFiber* from, RecompFiber* to) {
 #ifdef __SWITCH__
     recomp_aarch64_fiber_swap(&from->regs, &to->regs);
 #else
-    swapcontext(&from->uctx, &to->uctx);
+    recomp_x86_64_fiber_swap(&from->sp, to->sp);
 #endif
 }
 
@@ -85,9 +85,9 @@ void recomp_aarch64_fiber_entry_c(void) {
     coro_entry_common(f);
 }
 #else
-static void linux_coro_trampoline(uint32_t lo, uint32_t hi) {
-    uintptr_t p = ((uintptr_t)hi << 32) | (uintptr_t)lo;
-    coro_entry_common((RecompFiber*)p);
+static void x86_64_fiber_entry(void) {
+    coro_entry_common(t_current_fiber);
+    abort(); /* a finished fiber is never resumed */
 }
 #endif
 
@@ -101,14 +101,16 @@ static void init_coro_fiber(RecompFiber* f) {
     f->regs.sp = (uint64_t)top;
     f->regs.x30 = (uint64_t)(uintptr_t)recomp_aarch64_fiber_trampoline;
 #else
-    getcontext(&f->uctx);
-    f->uctx.uc_stack.ss_sp = f->host_stack;
-    f->uctx.uc_stack.ss_size = CORO_HOST_STACK_SIZE;
-    f->uctx.uc_link = &g_main_fiber.uctx;
-    uintptr_t p = (uintptr_t)f;
-    uint32_t lo = (uint32_t)(p & 0xFFFFFFFFu);
-    uint32_t hi = (uint32_t)((uint64_t)p >> 32);
-    makecontext(&f->uctx, (void (*)(void))linux_coro_trampoline, 2, lo, hi);
+    /* What fiber_swap pops: MXCSR and x87 control word, six registers, the entry point; the last slot is its return address
+     * and keeps the stack at 8 mod 16, as after a call. */
+    uint64_t* sp = (uint64_t*)(((uintptr_t)(f->host_stack + CORO_HOST_STACK_SIZE)) & ~(uintptr_t)15) - 9;
+    memset(sp, 0, 9 * sizeof(*sp));
+    uint32_t mxcsr;
+    uint16_t fpu_cw;
+    __asm__ volatile("stmxcsr %0\n\tfnstcw %1" : "=m"(mxcsr), "=m"(fpu_cw));
+    sp[0] = (uint64_t)mxcsr | ((uint64_t)fpu_cw << 32);
+    sp[7] = (uint64_t)(uintptr_t)x86_64_fiber_entry;
+    f->sp = sp;
 #endif
 }
 

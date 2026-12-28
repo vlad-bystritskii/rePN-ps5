@@ -10,6 +10,8 @@
 #ifdef __SWITCH__
 #include <switch.h>
 #include <malloc.h>
+#elif defined(__PROSPERO__)
+#include <ps5platform/kernel.h>
 #else
 #include <sys/mman.h>
 #include <unistd.h>
@@ -87,6 +89,21 @@ bool recomp_mem_init(void) {
     }
     g_mem_base = (uint8_t*)base;
     fprintf(stderr, "[mem] Switch 1GB arena at %p\n", base);
+#elif defined(__PROSPERO__)
+    /* The whole guest gigabyte at once, from direct memory (12 GB): flexible memory is too small and would be charged for the
+     * reservation. 2 MB alignment lets the kernel use large pages. */
+    int64_t physical = 0;
+    void* base = (void*)0x1000000000ULL;
+    int32_t rc = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), 0x40000000ULL, 0x200000, PS5_KERNEL_DIRECT_TYPE_CPU, &physical);
+    if (rc == 0) {
+        rc = sceKernelMapDirectMemory(&base, 0x40000000ULL, PS5_KERNEL_PROT_CPU_READ | PS5_KERNEL_PROT_CPU_WRITE, 0, physical, 0x200000);
+    }
+    if (rc != 0) {
+        fprintf(stderr, "[mem] 1 GB of direct memory refused: 0x%08x\n", (unsigned)rc);
+        return false;
+    }
+    g_mem_base = (uint8_t*)base;
+    fprintf(stderr, "[mem] PS5 1GB arena at %p\n", base);
 #else
     void* base = mmap(NULL, 0x40000000ULL, PROT_NONE,
                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
@@ -117,6 +134,8 @@ void recomp_mem_shutdown(void) {
         virtmemUnlock();
         g_switch_res = NULL;
     }
+#elif defined(__PROSPERO__)
+    sceKernelMunmap(g_mem_base, 0x40000000ULL); /* the title is about to close: the pages go with it */
 #else
     munmap(g_mem_base, 0x40000000ULL);
 #endif
@@ -182,11 +201,15 @@ bool recomp_mem_commit(uint32_t guest_addr, uint32_t size) {
         while (cur < end && !page_is_committed((uint32_t)(cur >> 12))) {
             cur += 0x1000;
         }
+#ifdef __PROSPERO__
+        memset(g_mem_base + span_start, 0, (size_t)(cur - span_start)); /* mapped already; callers expect zero pages */
+#else
         if (mprotect(g_mem_base + span_start, (size_t)(cur - span_start), PROT_READ | PROT_WRITE) != 0) {
             pthread_mutex_unlock(&g_mem_lock);
             perror("[mem] mprotect commit failed");
             return false;
         }
+#endif
         for (uint64_t a = span_start; a < cur; a += 0x1000) {
             page_mark_committed((uint32_t)(a >> 12));
         }
