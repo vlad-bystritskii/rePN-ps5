@@ -329,11 +329,13 @@ uint32_t guest_alloc_stack(uint32_t size) {
 #define NUM_BINS   32
 
 /* Block layout in guest memory (16-byte header, user payload is always 16-byte aligned):
- * +0x00: uint32_t size       (total block size including 16B header; bit 0 = allocated, bit 1 = prev_free)
- * +0x04: uint32_t prev_size  (valid if prev_free bit is set, or stored at footer of free block)
+ * +0x00: uint32_t size       (total block size including 16B header; bit 0 = allocated)
+ * +0x04: uint32_t prev_size  (size of the block right before this one if that block is free, else 0)
  * +0x08: uint32_t next_free  (guest ptr to block header, or 0)
  * +0x0c: uint32_t prev_free  (guest ptr to block header, or 0)
- * Free blocks also store their size in the last 4 bytes [blk + size - 4] for O(1) backward coalesce.
+ * prev_size lives in the header, out of the game's reach. It used to be read from the last 4 bytes of the
+ * previous block, which are the game's data when that block is allocated: data that looked like a free
+ * block was then "coalesced" and the bins were corrupted (level WWMA crashed on loading every time).
  */
 #define BLK_ALLOC_BIT 1u
 #define BLK_SIZE_MASK (~15u)
@@ -373,8 +375,7 @@ static void bin_insert(uint32_t blk, uint32_t sz) {
         mem_w32(head + 12, blk);
     }
     g_bins[b] = blk;
-    /* Write footer size at end of free block */
-    mem_w32(blk + sz - 4, sz);
+    mem_w32(blk + sz + 4, sz); /* the next header (the sentinel at the end) learns that this one is free */
 }
 
 static void bin_remove(uint32_t blk, uint32_t sz) {
@@ -408,6 +409,7 @@ static bool heap_grow(uint32_t min_bytes) {
         /* Place 16-byte sentinel at start [HEAP_START] so blk > HEAP_START always has valid prev boundary */
         mem_w32(HEAP_START, 16u | BLK_ALLOC_BIT);
         blk += 16u;
+        mem_w32(blk + 4u, 0);
         sz -= 16u;
     } else {
         /* Remove trailing sentinel at old_brk - 16 */
@@ -418,16 +420,13 @@ static bool heap_grow(uint32_t min_bytes) {
     sz -= 16u;
     mem_w32(g_heap_brk - 16u, 16u | BLK_ALLOC_BIT);
 
-    /* Check if block immediately before blk is free and coalesce (avoid 32-bit wrap) */
+    /* Check if block immediately before blk is free and coalesce */
     if (blk > HEAP_START + 16u) {
-        uint32_t prev_sz = mem_r32(blk - 4u);
-        if (prev_sz >= 32u && (prev_sz & 15u) == 0 && prev_sz <= blk - (HEAP_START + 16u)) {
-            uint32_t prev_blk = blk - prev_sz;
-            if (prev_blk < g_heap_brk && !blk_is_alloc(prev_blk) && blk_get_size(prev_blk) == prev_sz) {
-                bin_remove(prev_blk, prev_sz);
-                blk = prev_blk;
-                sz += prev_sz;
-            }
+        uint32_t prev_sz = mem_r32(blk + 4u);
+        if (prev_sz) {
+            blk -= prev_sz;
+            bin_remove(blk, prev_sz);
+            sz += prev_sz;
         }
     }
     bin_insert(blk, sz);
@@ -500,11 +499,11 @@ uint32_t guest_malloc(uint32_t size) {
     uint32_t rem = found_sz - req;
     if (rem >= 32u) {
         mem_w32(found, req | BLK_ALLOC_BIT);
-        mem_w32(found + req - 4u, 0); /* clear footer marker since allocated */
+        mem_w32(found + req + 4u, 0);
         bin_insert(found + req, rem);
     } else {
         mem_w32(found, found_sz | BLK_ALLOC_BIT);
-        mem_w32(found + found_sz - 4u, 0);
+        mem_w32(found + found_sz + 4u, 0);
     }
     pthread_mutex_unlock(&g_heap_lock);
     return found + HDR_SIZE;
@@ -524,6 +523,7 @@ void guest_free(uint32_t ptr) {
         return;
     }
     uint32_t sz = header & BLK_SIZE_MASK;
+    mem_w32(blk, sz); /* a second free of the same pointer is ignored even after coalescing */
 
     /* Coalesce forward */
     uint32_t next_blk = blk + sz;
@@ -533,21 +533,42 @@ void guest_free(uint32_t ptr) {
         sz += nsz;
     }
 
-    /* Coalesce backward (subtraction bounds prevent 32-bit unsigned wrap) */
+    /* Coalesce backward */
     if (blk > HEAP_START + 16u) {
-        uint32_t prev_sz = mem_r32(blk - 4u);
-        if (prev_sz >= 32u && (prev_sz & 15u) == 0 && prev_sz <= blk - (HEAP_START + 16u)) {
-            uint32_t prev_blk = blk - prev_sz;
-            if (prev_blk < g_heap_brk && !blk_is_alloc(prev_blk) && blk_get_size(prev_blk) == prev_sz) {
-                bin_remove(prev_blk, prev_sz);
-                blk = prev_blk;
-                sz += prev_sz;
-            }
+        uint32_t prev_sz = mem_r32(blk + 4u);
+        if (prev_sz) {
+            blk -= prev_sz;
+            bin_remove(blk, prev_sz);
+            sz += prev_sz;
         }
     }
 
     bin_insert(blk, sz);
     pthread_mutex_unlock(&g_heap_lock);
+}
+
+/* Tests only: walk the whole heap and the bins. Returns the number of blocks, or 0 and a message if broken. */
+uint32_t guest_heap_check(void) {
+    uint32_t n = 0, nfree = 0, nbin = 0, prev = 0, blk = HEAP_START, bad = 0;
+    pthread_mutex_lock(&g_heap_lock);
+    while (blk < g_heap_brk) {
+        uint32_t sz = blk_get_size(blk);
+        if (sz < 16u || sz > g_heap_brk - blk || (blk != HEAP_START && mem_r32(blk + 4u) != prev)) { bad = blk; break; }
+        prev = blk_is_alloc(blk) ? 0 : sz;
+        nfree += prev != 0;
+        n++;
+        blk += sz;
+    }
+    for (int b = 0; b < NUM_BINS && !bad; b++)
+        for (uint32_t c = g_bins[b]; c; c = mem_r32(c + 8)) {
+            if (c < HEAP_START || c >= g_heap_brk || blk_is_alloc(c) || ++nbin > nfree) { bad = c; break; }
+        }
+    pthread_mutex_unlock(&g_heap_lock);
+    if (bad || nbin != nfree) {
+        fprintf(stderr, "[mem] HEAP BROKEN at 0x%08x (block %u, free %u, in bins %u)\n", bad, n, nfree, nbin);
+        return 0;
+    }
+    return n;
 }
 
 uint32_t guest_calloc(uint32_t nmemb, uint32_t size) {

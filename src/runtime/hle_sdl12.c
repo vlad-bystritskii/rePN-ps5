@@ -447,9 +447,35 @@ void __wrap_fn_082dfca9(CPUContext* ctx, uint8_t* guest_memory) {
     if (recomp_settings_get()->button_icons != RECOMP_ICONS_PC) ctx->eax ^= 1u;
 }
 
+#if !defined(__SWITCH__) && !defined(__PROSPERO__)
+/* Tests only: RECOMP_TEST_LEVELS="900:CAGP,1500:BBA1" asks for a level at a frame, as GameApp::RequestNewLevel does. */
+static void test_level_jump(uint32_t app) {
+    static const char* next;
+    static bool inited;
+    if (!inited) { next = getenv("RECOMP_TEST_LEVELS"); inited = true; }
+    unsigned long long at = 0;
+    char name[32];
+    if (next && g_frame_count % 50 == 0) {
+        uint32_t blocks = guest_heap_check();
+        if (!blocks) abort();
+        if (g_frame_count % 300 == 0) fprintf(stderr, "[test] heap ok, %u blocks\n", blocks);
+    }
+    if (!next || sscanf(next, "%llu:%31[A-Za-z0-9_]", &at, name) != 2 || g_frame_count < at) return;
+    next = strchr(next, ',') ? strchr(next, ',') + 1 : "";
+    fprintf(stderr, "[test] frame %llu: level %s\n", (unsigned long long)g_frame_count, name);
+    memcpy(g_mem_base + app + 0xA889u, name, strlen(name) + 1);
+    mem_w8(app + 0xA888u, 1u);
+    mem_w8(app + 0x90B8u, 1u);
+    mem_w8(app + 0xA886u, 0u);
+}
+#endif
+
 static void apply_engine_runtime_hooks(void) {
     uint32_t app = mem_r32(0x086AEEE0u);
     if (app < 0x08048000u || app >= 0x3F000000u) return;
+#if !defined(__SWITCH__) && !defined(__PROSPERO__)
+    test_level_jump(app);
+#endif
 
     const RecompSettings* st = recomp_settings_get();
     if (!g_subtitles_synced) {
@@ -462,13 +488,8 @@ static void apply_engine_runtime_hooks(void) {
         if (!g_prompts_patched) {
             /* Pass 1 emits "%.0s%s"; Pass 2 discards PC token and prints localized joystick prompt */
             memcpy(g_mem_base + 0x0858B885u, "%%.0s%%s", 9);
-            if (st->text_lang == RECOMP_TEXT_RU_BUKA) {
-                memcpy(g_mem_base + 0x0858B897u, "/JoyX/", 7);
-                memcpy(g_mem_base + 0x0858B8A3u, "/JoyZ/", 7);
-            } else {
-                memcpy(g_mem_base + 0x0858B897u, "/GLPC080TO/", 12);
-                memcpy(g_mem_base + 0x0858B8A3u, "/GLPC081TO/", 12);
-            }
+            memcpy(g_mem_base + 0x0858B897u, "/GLPC080TO/", 12);
+            memcpy(g_mem_base + 0x0858B8A3u, "/GLPC081TO/", 12);
             g_prompts_patched = true;
         }
     } else if (g_prompts_patched) {

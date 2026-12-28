@@ -21,6 +21,7 @@ uint32_t guest_alloc_stack(uint32_t size);
 
 uint32_t guest_malloc(uint32_t size);
 uint32_t guest_calloc(uint32_t nmemb, uint32_t size);
+uint32_t guest_heap_check(void);
 uint32_t guest_realloc(uint32_t ptr, uint32_t size);
 void     guest_free(uint32_t ptr);
 uint32_t guest_strdup(const char* s);
