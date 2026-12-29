@@ -20,7 +20,9 @@ extern void recomp_x86_64_fiber_swap(void** save_sp, void* load_sp);
 #endif
 
 #define JMP_MAGIC 0x5245434F4D504A42ULL /* "RECOMPJB" */
+#ifndef MAX_JMP_SLOTS
 #define MAX_JMP_SLOTS 65536
+#endif
 #define MAX_CORO_FIBERS 128
 #define CORO_HOST_STACK_SIZE (512 * 1024)
 
@@ -51,6 +53,9 @@ static RecompJmpSlot g_jmp_slots[MAX_JMP_SLOTS];
 static uint32_t g_next_slot = 0;
 static uint64_t g_next_fiber_gen = 2;
 static RecompJmpSlot* g_active_sched_slot = NULL;
+
+/* EScriptVM::RunScript keeps its jmp_buf in the script thread, on the heap; Lua's own are on the stack */
+static bool is_sched_jmpbuf(uint32_t addr) { return addr >= 0x10000000u && addr < 0x3F000000u; }
 
 static RecompFiber* get_current_fiber(void) {
     if (!t_current_fiber) {
@@ -114,67 +119,63 @@ static void init_coro_fiber(RecompFiber* f) {
 #endif
 }
 
-static bool is_jmp_slot_protected(const RecompJmpSlot* s, RecompFiber* cur, uint32_t cur_esp) {
-    if (!s->active || !s->fiber) return false;
-    if (s == g_active_sched_slot) return true;
-    RecompFiber* sf = (RecompFiber*)s->fiber;
-    if (s->fiber_gen != sf->gen) return false;
-    if (sf == &g_main_fiber) {
-        uint32_t main_esp = (cur == &g_main_fiber) ? cur_esp : g_main_fiber.coro_ctx.esp;
-        return main_esp < s->guest_esp;
-    }
-    if (!sf->in_use || sf->finished) return false;
-    uint32_t f_esp = (sf == cur) ? cur_esp : sf->coro_ctx.esp;
-    return (sf == cur) ? (f_esp < s->guest_esp) : (f_esp <= s->guest_esp);
+/* A setjmp is alive until its caller's frame is gone. So each fiber keeps a list of its slots, newest first, and a new
+ * setjmp frees those made at the same stack depth or deeper: the list is never longer than the calls are nested. Guessing
+ * from stack pointers which slots were stale used to leak them, and the game died after an hour with none left. */
+static RecompJmpSlot* g_free_slots;
+static uint32_t g_live_slots;
+
+static void free_slot(RecompJmpSlot* s) {
+    s->active = false;
+    s->next = g_free_slots;
+    g_free_slots = s;
+    g_live_slots--;
 }
+
+static void free_dead_slots(RecompFiber* f, uint32_t esp) {
+    bool sched_freed = false;
+    for (RecompJmpSlot** at = &f->last_slot; *at;) {
+        RecompJmpSlot* s = *at;
+        /* threads without a fiber of their own share the main one, with stacks of their own */
+        if (s->guest_esp > esp || !pthread_equal(s->thread, pthread_self())) { at = &s->next; continue; }
+        *at = s->next;
+        sched_freed |= s == g_active_sched_slot;
+        free_slot(s);
+    }
+    if (!sched_freed) return;
+    g_active_sched_slot = NULL;
+    for (RecompJmpSlot* s = f->last_slot; s && !g_active_sched_slot; s = s->next) {
+        if (is_sched_jmpbuf(s->guest_jmpbuf)) g_active_sched_slot = s;
+    }
+}
+
+uint32_t recomp_jmp_live(void) { return g_live_slots; }
 
 RecompJmpSlot* recomp_setjmp_prep(CPUContext* ctx, uint32_t guest_jmpbuf_addr) {
     RecompFiber* cur = get_current_fiber();
-    RecompJmpSlot* slot = NULL;
-    uint32_t id = 0;
-    RecompJmpSlot* last = cur->last_slot;
-    if (last && last->active && last->fiber == cur && last->fiber_gen == cur->gen &&
-        last->guest_jmpbuf == guest_jmpbuf_addr && last != g_active_sched_slot) {
-        slot = last;
-        id = last->slot_id;
-    } else if (mem_r64(guest_jmpbuf_addr) == JMP_MAGIC) {
-        uint32_t prev_id = mem_r32(guest_jmpbuf_addr + 8);
-        if (prev_id < MAX_JMP_SLOTS) {
-            RecompJmpSlot* prev = &g_jmp_slots[prev_id];
-            if (prev->active && prev->fiber == cur && prev->fiber_gen == cur->gen &&
-                prev->guest_jmpbuf == guest_jmpbuf_addr && prev != g_active_sched_slot) {
-                slot = prev;
-                id = prev_id;
-                cur->last_slot = slot;
-            }
-        }
+    pthread_mutex_lock(&g_jmp_lock);
+    free_dead_slots(cur, ctx->esp);
+    RecompJmpSlot* slot = g_free_slots;
+    if (slot) {
+        g_free_slots = slot->next;
+    } else if (g_next_slot < MAX_JMP_SLOTS) {
+        slot = &g_jmp_slots[g_next_slot];
+        slot->slot_id = g_next_slot++;
+    } else {
+        fprintf(stderr, "[jmp] FATAL: exhausted all %u jmp slots!\n", (unsigned)MAX_JMP_SLOTS);
+        fflush(stderr);
+        abort();
     }
-    if (!slot) {
-        pthread_mutex_lock(&g_jmp_lock);
-        bool found = false;
-        for (uint32_t tries = 0; tries < MAX_JMP_SLOTS; tries++) {
-            uint32_t cand = (g_next_slot + tries) % MAX_JMP_SLOTS;
-            if (!is_jmp_slot_protected(&g_jmp_slots[cand], cur, ctx->esp)) {
-                id = cand;
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            fprintf(stderr, "[jmp] FATAL: exhausted all %u jmp slots!\n", (unsigned)MAX_JMP_SLOTS);
-            fflush(stderr);
-            abort();
-        }
-        g_next_slot = (id + 1u) % MAX_JMP_SLOTS;
-        slot = &g_jmp_slots[id];
-        slot->active = true;
-        slot->slot_id = id;
-        slot->fiber = cur;
-        slot->fiber_gen = cur->gen;
-        slot->guest_jmpbuf = guest_jmpbuf_addr;
-        cur->last_slot = slot;
-        pthread_mutex_unlock(&g_jmp_lock);
-    }
+    g_live_slots++;
+    uint32_t id = slot->slot_id;
+    slot->active = true;
+    slot->thread = pthread_self();
+    slot->fiber = cur;
+    slot->fiber_gen = cur->gen;
+    slot->guest_jmpbuf = guest_jmpbuf_addr;
+    slot->next = cur->last_slot;
+    cur->last_slot = slot;
+    pthread_mutex_unlock(&g_jmp_lock);
 
     slot->guest_esp = ctx->esp;
     slot->guest_ebp = ctx->ebp;
@@ -186,7 +187,7 @@ RecompJmpSlot* recomp_setjmp_prep(CPUContext* ctx, uint32_t guest_jmpbuf_addr) {
     slot->fpu_sw = ctx->fpu_sw;
     slot->val = 0;
 
-    if (cur == &g_main_fiber && guest_jmpbuf_addr >= 0x10000000u && guest_jmpbuf_addr < 0x3F000000u) {
+    if (cur == &g_main_fiber && is_sched_jmpbuf(guest_jmpbuf_addr)) {
         /* Track active RunScript scheduler jmp_buf on Fiber 0 */
         g_active_sched_slot = slot;
     }
@@ -235,7 +236,13 @@ void recomp_escript_run_coro(CPUContext* ctx, uint32_t thread_ptr32, uint32_t ne
     f->new_esp32 = new_esp32;
     f->guest_ebp32 = ctx->ebp;
     f->gen = g_next_fiber_gen++;
-    f->last_slot = NULL;
+    pthread_mutex_lock(&g_jmp_lock);
+    while (f->last_slot) {
+        RecompJmpSlot* s = f->last_slot;
+        f->last_slot = s->next;
+        free_slot(s);
+    }
+    pthread_mutex_unlock(&g_jmp_lock);
     f->body_fn = body_fn;
     memcpy(&f->coro_ctx, ctx, sizeof(CPUContext));
     f->coro_ctx.esp = new_esp32;
@@ -286,6 +293,7 @@ void imp_longjmp(CPUContext* ctx) {
     }
 
     RecompJmpSlot* target = &g_jmp_slots[id];
+    if (!target->active) fprintf(stderr, "[jmp] BUG: longjmp to a freed slot %u, buf=0x%08x\n", id, buf);
     RecompFiber* cur = get_current_fiber();
     RecompFiber* dst_fiber = (RecompFiber*)target->fiber;
 

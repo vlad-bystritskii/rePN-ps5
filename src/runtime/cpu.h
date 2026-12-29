@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <math.h>
 #include <string.h>
+#include <pthread.h>
 #include <setjmp.h>
 
 #ifdef __cplusplus
@@ -269,10 +270,13 @@ typedef struct RecompJmpSlot {
     uint32_t slot_id;
     uint64_t fiber_gen;
     bool active;
+    pthread_t thread;
+    struct RecompJmpSlot* next; /* the fiber's older slot, or the next free one */
 } RecompJmpSlot;
 
 RecompJmpSlot* recomp_setjmp_prep(CPUContext* ctx, uint32_t guest_jmpbuf_addr);
 void recomp_setjmp_restore(CPUContext* ctx, RecompJmpSlot* slot);
+uint32_t recomp_jmp_live(void); /* slots in use now */
 void recomp_escript_run_coro(CPUContext* ctx, uint32_t thread_ptr32, uint32_t new_esp32, RecompFn body_fn);
 void recomp_escript_free_coro(uint32_t thread_ptr32);
 

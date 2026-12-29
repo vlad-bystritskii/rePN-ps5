@@ -458,7 +458,7 @@ static void test_level_jump(uint32_t app) {
     if (next && g_frame_count % 50 == 0) {
         uint32_t blocks = guest_heap_check();
         if (!blocks) abort();
-        if (g_frame_count % 300 == 0) fprintf(stderr, "[test] heap ok, %u blocks\n", blocks);
+        if (g_frame_count % 300 == 0) fprintf(stderr, "[test] heap ok, %u blocks, %u jmp slots\n", blocks, recomp_jmp_live());
     }
     if (!next || sscanf(next, "%llu:%31[A-Za-z0-9_]", &at, name) != 2 || g_frame_count < at) return;
     next = strchr(next, ',') ? strchr(next, ',') + 1 : "";
