@@ -1,0 +1,17 @@
+#!/bin/bash
+# Поиграть на ПК руками: окно WSLg, звук в колонки, видеокарта. play.sh [720p|1080p]
+# Сохранения остаются в ~/psy/play/.local, журнал — ~/psy/play.log. Геймпад нужен до запуска; без него — клавиатура и мышь.
+set -u
+case ${1:-1080p} in 720p) res=1280x720 ;; 1080p) res=1920x1080 ;; *) echo "720p или 1080p" >&2; exit 2 ;; esac
+p=$HOME/psy/play; mkdir -p "$p"
+for f in "$HOME"/psy/game/*; do
+  n=$p/$(basename -- "$f")
+  case $f in *.ini) [ -f "$n" ] || cp "$f" "$n" ;; *) ln -sfn "$f" "$n" ;; esac
+done
+so=$HOME/psy/crash.so; [ -f "$so" ] || gcc -shared -fPIC -o "$so" "$(dirname -- "${BASH_SOURCE[0]}")/crash.c" || exit 2
+[ -f "$HOME/psy/play.log" ] && mv "$HOME/psy/play.log" "$HOME/psy/play-prev.log"
+cd "$HOME/ps5/PsychoSW" || exit 2
+export RECOMP_GAME_DIR=$p RECOMP_SKIP_LAUNCHER=1 RECOMP_RES=$res SDL_VIDEODRIVER=x11
+export GALLIUM_DRIVER=d3d12 MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA
+LD_PRELOAD=$so ./build-linux/psychonauts_recomp > "$HOME/psy/play.log" 2>&1; rc=$?
+echo "rc=$rc, журнал ~/psy/play.log"; exit $rc
