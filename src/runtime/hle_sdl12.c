@@ -573,6 +573,28 @@ static inline uint64_t sdl_prof_tick(void) {
 #endif
 }
 
+#ifndef __SWITCH__
+/* The game's physics counts frames, and vsync alone does not promise 60: a WSLg window ran at 185. On the PS5 vsync does
+ * the pacing, so the limit there is a little higher and only catches a display that does not hold it. */
+static void hold_60_fps(void) {
+#ifdef __PROSPERO__
+    const uint64_t fps = 62;
+#else
+    const uint64_t fps = 60;
+#endif
+    static uint64_t next;
+    const uint64_t hz = SDL_GetPerformanceFrequency(), period = hz / fps;
+    uint64_t now = SDL_GetPerformanceCounter();
+    if (now >= next + period) { next = now + period; return; } /* first frame, or running late */
+    while (now < next) {
+        uint64_t ms = (next - now) * 1000u / hz;
+        if (ms > 1) SDL_Delay((uint32_t)ms - 1);
+        now = SDL_GetPerformanceCounter();
+    }
+    next += period;
+}
+#endif
+
 static bool recomp_sdl_in_focus(void);
 void imp_SDL_GL_SwapBuffers(CPUContext* ctx) {
 #ifndef __SWITCH__
@@ -641,6 +663,9 @@ void imp_SDL_GL_SwapBuffers(CPUContext* ctx) {
         g_prev_swap_ms = now;
     } else {
         g_prev_swap_ms = 0;
+#ifndef __SWITCH__
+        hold_60_fps();
+#endif
     }
     recomp_sdl_apply_operation_mode_if_needed();
 #if !defined(__SWITCH__) && !defined(__PROSPERO__)
