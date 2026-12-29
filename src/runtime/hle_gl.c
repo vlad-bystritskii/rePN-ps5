@@ -360,6 +360,31 @@ static GLuint* target_binding_ptr(GLenum target) {
     }
 }
 
+/* Copies of the index buffers. To put a decal on a mesh (soot after an explosion) the game reads the mesh's indices
+ * through a write-only mapping. A real driver shows it the buffer all the same; an empty staging block instead went back
+ * over the indices, and the ground fell apart. */
+static uint8_t* g_index_copy[MAX_GL_BUFFERS];
+static uint32_t g_index_copy_size[MAX_GL_BUFFERS];
+
+static void index_copy_create(GLenum target, GLuint buf, uint32_t size, const void* data) {
+    if (target != GL_ELEMENT_ARRAY_BUFFER || buf == 0 || buf >= MAX_GL_BUFFERS) return;
+    if (g_index_copy_size[buf] != size) {
+        free(g_index_copy[buf]);
+        g_index_copy[buf] = size ? (uint8_t*)calloc(1, size) : NULL;
+        g_index_copy_size[buf] = g_index_copy[buf] ? size : 0u;
+    }
+    if (data && g_index_copy[buf]) memcpy(g_index_copy[buf], data, size);
+}
+
+static bool index_copy_has(GLenum target, GLuint buf, uint32_t off, uint32_t len) {
+    return target == GL_ELEMENT_ARRAY_BUFFER && buf < MAX_GL_BUFFERS && g_index_copy[buf] &&
+           off <= g_index_copy_size[buf] && len <= g_index_copy_size[buf] - off;
+}
+
+static void index_copy_write(GLenum target, GLuint buf, uint32_t off, uint32_t len, const void* data) {
+    if (data && index_copy_has(target, buf, off, len)) memcpy(g_index_copy[buf] + off, data, len);
+}
+
 static MappedBufSlot* find_mapped(GLenum target) {
     for (int i = 0; i < MAX_MAPPED_SLOTS; i++) {
         if (g_mapped_slots[i].active && g_mapped_slots[i].target == target)
@@ -822,6 +847,7 @@ static void glw_glBufferDataARB(CPUContext* c) {
     GLenum usage = arg32(c,3);
     GLuint buf = *target_binding_ptr(target);
     if (buf < MAX_GL_BUFFERS) g_buf_sizes[buf] = sz;
+    index_copy_create(target, buf, sz, data_p ? ptr32(data_p) : NULL);
     if (g_glt_active) {
         if (target == GL_ARRAY_BUFFER) glq_flush_array_unbind();
         else if (target == GL_ELEMENT_ARRAY_BUFFER) glq_flush_elem_unbind();
@@ -863,6 +889,7 @@ static void glw_glBufferSubDataARB(CPUContext* c) {
     int32_t off = (int32_t)arg32(c,1);
     uint32_t sz = arg32(c,2);
     const void* src = ptr32(arg32(c,3));
+    if (off >= 0) index_copy_write(target, *target_binding_ptr(target), (uint32_t)off, sz, src);
     if (g_glt_active) {
         if (src && sz > 0) glq_push_buf_sub_data(target, off, sz, src);
         return;
@@ -993,6 +1020,7 @@ GLW_SYNC(glDeleteBuffersARB, {
         for (GLsizei i = 0; i < n; i++) {
             GLuint id = bufs[i];
             if (!id) continue;
+            if (id < MAX_GL_BUFFERS) { free(g_index_copy[id]); g_index_copy[id] = NULL; g_index_copy_size[id] = 0; }
             if (g_bound_array_buf == id) g_bound_array_buf = 0;
             if (g_bound_elem_buf == id)  g_bound_elem_buf = 0;
             if (g_bound_pbo_unpack == id) g_bound_pbo_unpack = 0;
@@ -1297,6 +1325,7 @@ static void flush_mapped_common(GLenum target, uint32_t off, uint32_t len) {
     if (!s) return;
     s->flushed_explicit = true;
     if (len == 0) return;
+    index_copy_write(target, s->buf_id, s->offset + off, len, g_mem_base + s->guest_ptr + off);
     if (g_glt_active && !s->real_map) {
         glq_push_buf_sub_data(target, (int32_t)(s->offset + off), len, g_mem_base + s->guest_ptr + off);
         return;
@@ -1474,6 +1503,10 @@ static void map_buf_common(CPUContext* c, GLenum target, uint32_t offset, uint32
             }
         }
     }
+    bool discard = is_range && (access & (GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT)) != 0;
+    if (!need_read && !discard && index_copy_has(target, buf, offset, length)) {
+        memcpy(g_mem_base + gptr, g_index_copy[buf] + offset, length);
+    }
     /* When g_glt_active && !need_read: zero-sync write-only staging!
      * Data will be streamed via GLCMD_BUFFER_SUB_DATA on flush/unmap. */
     slot->active = true;
@@ -1481,7 +1514,8 @@ static void map_buf_common(CPUContext* c, GLenum target, uint32_t offset, uint32
     slot->buf_id = buf;
     slot->offset = offset;
     slot->length = length;
-    slot->flushed_explicit = false;
+    /* nothing to write back after a read-only mapping */
+    slot->flushed_explicit = is_range ? (access & GL_MAP_WRITE_BIT) == 0 : access == GL_READ_ONLY_ARB;
     slot->real_map = real_map;
     c->eax = gptr;
 }
@@ -1521,6 +1555,7 @@ static void glw_glUnmapBufferARB_dir(CPUContext* c) {
         return;
     }
     if (!s->flushed_explicit) {
+        index_copy_write(target, s->buf_id, s->offset, s->length, g_mem_base + s->guest_ptr);
         if (s->real_map) {
             memcpy(s->real_map, g_mem_base + s->guest_ptr, s->length);
         } else if (pfn_glBufferSubDataARB) {
@@ -1540,6 +1575,7 @@ static void glw_glUnmapBufferARB(CPUContext* c) {
         MappedBufSlot* s = find_mapped(target);
         if (s && !s->real_map) {
             if (!s->flushed_explicit && s->length > 0) {
+                index_copy_write(target, s->buf_id, s->offset, s->length, g_mem_base + s->guest_ptr);
                 glq_push_buf_sub_data(target, (int32_t)s->offset, s->length, g_mem_base + s->guest_ptr);
             }
             s->active = false;

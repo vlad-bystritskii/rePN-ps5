@@ -38,7 +38,7 @@ Taken from the PC build of this port, with the optional Russian text.
 - **60 FPS limit:** the game's physics is tied to the frame rate, so the port never runs faster.
 - **1080p rendering**, scaled to 4K output by the console.
 - **Russian text by Buka** as an optional extra. You supply the files.
-- **Fixes over the original recompilation:** a heap bug that crashed Waterloo World on every load, and a crash after about an hour of play.
+- **Fixes over the original recompilation:** a heap bug that crashed Waterloo World on every load, a crash after about an hour of play, and ground that vanished after explosions.
 
 ## Status
 
@@ -52,8 +52,6 @@ Taken from the PC build of this port, with the optional Russian text.
 | Settings menu by gamepad | ✅ pages open, sliders not checked | not tested |
 | Rumble and adaptive triggers | not confirmed | not tested |
 | Full playthrough | not done | not done |
-
-**Known issue:** pieces of the ground can be missing in Basic Braining. The cause is being investigated.
 
 ## Controls
 

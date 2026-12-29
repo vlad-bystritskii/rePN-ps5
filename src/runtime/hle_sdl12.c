@@ -448,6 +448,30 @@ void __wrap_fn_082dfca9(CPUContext* ctx, uint8_t* guest_memory) {
 }
 
 #if !defined(__SWITCH__) && !defined(__PROSPERO__)
+static CPUContext* g_test_ctx;
+/* Tests only: RECOMP_TEST_TELEPORT="900:-16201:-2273:13374,..." puts the player there, as EEntity::SetPosition does. */
+static void test_teleport(uint32_t app) {
+    static const char* next;
+    static bool inited;
+    if (!inited) { next = getenv("RECOMP_TEST_TELEPORT"); inited = true; }
+    unsigned long long at = 0;
+    float pos[3];
+    if (!next || sscanf(next, "%llu:%f:%f:%f", &at, &pos[0], &pos[1], &pos[2]) != 4 || g_frame_count < at) return;
+    next = strchr(next, ',') ? strchr(next, ',') + 1 : "";
+    uint32_t player = mem_r32(app + 0x8210u);
+    fprintf(stderr, "[test] frame %llu: player 0x%08x to %.0f %.0f %.0f\n", (unsigned long long)g_frame_count, player, pos[0], pos[1], pos[2]);
+    if (!player) return;
+    CPUContext c = *g_test_ctx;
+    c.esp -= 256u;
+    uint32_t v = c.esp + 64u;
+    memcpy(g_mem_base + v, pos, sizeof(pos));
+    mem_w32(c.esp + 4u, v);
+    mem_w32(c.esp, player);
+    c.esp -= 4u;
+    mem_w32(c.esp, 0u);
+    recomp_lookup(0x08257FFEu)(&c, g_mem_base);
+}
+
 /* Tests only: RECOMP_TEST_LEVELS="900:CAGP,1500:BBA1" asks for a level at a frame, as GameApp::RequestNewLevel does. */
 static void test_level_jump(uint32_t app) {
     static const char* next;
@@ -455,6 +479,7 @@ static void test_level_jump(uint32_t app) {
     if (!inited) { next = getenv("RECOMP_TEST_LEVELS"); inited = true; }
     unsigned long long at = 0;
     char name[32];
+    test_teleport(app);
     if (next && g_frame_count % 50 == 0) {
         uint32_t blocks = guest_heap_check();
         if (!blocks) abort();
@@ -601,6 +626,9 @@ void imp_SDL_GL_SwapBuffers(CPUContext* ctx) {
     ps_pad_frame(recomp_sdl_in_focus());
 #endif
     (void)ctx;
+#if !defined(__SWITCH__) && !defined(__PROSPERO__)
+    g_test_ctx = ctx;
+#endif
     g_frame_count++;
 #ifdef __SWITCH__
     if (g_frame_count == 6) {
