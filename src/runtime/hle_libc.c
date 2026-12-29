@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include "runtime/recomp_log.h"
 #include "runtime/cpu.h"
 #include "runtime/launcher_ui.h"
 #include "runtime/memory.h"
@@ -1274,7 +1275,11 @@ static int g_guest_log_enabled = -1;
 static inline bool guest_log_active(void) {
     if (__builtin_expect(g_guest_log_enabled < 0, 0)) {
         const char* e = getenv("RECOMP_GUEST_LOG");
+#ifdef __SWITCH__
         g_guest_log_enabled = (e && e[0] == '1') ? 1 : 0;
+#else
+        g_guest_log_enabled = (e && e[0] == '0') ? 0 : 1;
+#endif
     }
     return g_guest_log_enabled != 0;
 }
@@ -1286,7 +1291,7 @@ void imp_printf(CPUContext* ctx) {
     }
     char buf[4096];
     int n = guest_vformat(buf, sizeof(buf), cstr32(arg32(ctx, 0)), ctx->esp + 8u);
-    fwrite(buf, 1, (size_t)(n < (int)sizeof(buf) ? n : (int)sizeof(buf) - 1), stdout);
+    fwrite(buf, 1, (size_t)(n < (int)sizeof(buf) ? n : (int)sizeof(buf) - 1), stderr);
     ctx->eax = (uint32_t)n;
 }
 
@@ -1446,7 +1451,7 @@ void imp_strtod(CPUContext* ctx) {
 
 void imp_puts(CPUContext* ctx) {
     if (!guest_log_active()) { ctx->eax = 1; return; }
-    ctx->eax = (uint32_t)puts(cstr32(arg32(ctx, 0)));
+    ctx->eax = (uint32_t)fprintf(stderr, "%s\n", cstr32(arg32(ctx, 0)));
 }
 void imp_rand(CPUContext* ctx) { ctx->eax = (uint32_t)rand(); }
 void imp_srand(CPUContext* ctx) { srand(arg32(ctx, 0)); }
@@ -1631,6 +1636,7 @@ void imp_fopen(CPUContext* ctx) {
         return;
     }
     FILE* fp = fopen(hp, mode);
+    if (wr) fprintf(stderr, "[file] write %s: %s\n", hp, fp ? "ok" : strerror(errno));
     ctx->eax = wrap_file(fp);
 }
 
@@ -1731,7 +1737,9 @@ void imp_open(CPUContext* ctx) {
         ctx->eax = 0xFFFFFFFFu;
         return;
     }
-    ctx->eax = (uint32_t)open(hp, hflags, mode);
+    int fd = open(hp, hflags, mode);
+    if (wr) fprintf(stderr, "[file] write %s: %s\n", hp, fd >= 0 ? "ok" : strerror(errno));
+    ctx->eax = (uint32_t)fd;
 }
 
 void imp_close(CPUContext* ctx) { ctx->eax = (uint32_t)close((int)arg32(ctx, 0)); }
@@ -1779,7 +1787,9 @@ void imp_rename(CPUContext* ctx) {
         ctx->eax = 0xFFFFFFFFu;
         return;
     }
-    ctx->eax = (uint32_t)rename(oldp, newp);
+    int rc = rename(oldp, newp);
+    fprintf(stderr, "[file] rename %s -> %s: %s\n", oldp, newp, rc == 0 ? "ok" : strerror(errno));
+    ctx->eax = (uint32_t)rc;
 }
 
 void imp_mkstemp(CPUContext* ctx) {
@@ -2271,7 +2281,12 @@ void imp_atexit(CPUContext* ctx) {
     }
     ctx->eax = 0;
 }
-void imp_exit(CPUContext* ctx) { exit((int)arg32(ctx, 0)); }
+void imp_exit(CPUContext* ctx) {
+    int code = (int)arg32(ctx, 0);
+    fprintf(stderr, "[main] The game called exit(%d)\n", code);
+    recomp_log_finish(1000);
+    exit(code);
+}
 void imp__exit(CPUContext* ctx) { _exit((int)arg32(ctx, 0)); }
 void imp___assert_fail(CPUContext* ctx) {
     fprintf(stderr, "[guest assert] %s (%s:%u in %s)\n",

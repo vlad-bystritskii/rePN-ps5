@@ -58,6 +58,19 @@ void ps_pad_read(uint32_t* mask, int16_t* lx, int16_t* ly, int16_t* rx, int16_t*
     }
     if (SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 9000) m |= VPAD_ZL;
     if (SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 9000) m |= VPAD_ZR;
+    static uint32_t last;
+    if (m & ~last) { /* which buttons led to a problem */
+        static const struct { uint32_t bit; const char* name; } names[] = {
+            {VPAD_B, "cross"}, {VPAD_A, "circle"}, {VPAD_Y, "square"}, {VPAD_X, "triangle"}, {VPAD_L, "L1"}, {VPAD_R, "R1"},
+            {VPAD_ZL, "L2"}, {VPAD_ZR, "R2"}, {VPAD_L3, "L3"}, {VPAD_R3, "R3"}, {VPAD_PLUS, "options"}, {VPAD_MINUS, "touchpad"},
+            {VPAD_UP, "up"}, {VPAD_DOWN, "down"}, {VPAD_LEFT, "left"}, {VPAD_RIGHT, "right"}};
+        char text[160] = "";
+        for (size_t i = 0; i < SDL_arraysize(names); i++) {
+            if (m & ~last & names[i].bit) { SDL_strlcat(text, " ", sizeof(text)); SDL_strlcat(text, names[i].name, sizeof(text)); }
+        }
+        fprintf(stderr, "[input] %.2f s:%s\n", SDL_GetTicks() / 1000.0, text);
+    }
+    last = m;
     if (mask) *mask |= m;
     int16_t x, y;
     deadzone(SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_LEFTX), SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_LEFTY), &x, &y);

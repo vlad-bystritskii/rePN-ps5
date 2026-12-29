@@ -7,6 +7,7 @@
 #include "runtime/settings.h"
 #include "runtime/vfs.h"
 
+#include <time.h>
 #include <SDL2/SDL.h>
 #ifdef __SWITCH__
 #include <EGL/egl.h>
@@ -638,9 +639,20 @@ void imp_SDL_GL_SwapBuffers(CPUContext* ctx) {
 #endif
     apply_engine_runtime_hooks();
     recomp_sdl_update_overlay_input();
+    static uint32_t stat_ms, stat_slowest, stat_last;
+    static uint64_t stat_frame;
+    uint32_t stat_now = SDL_GetTicks();
+    if (stat_last && stat_now - stat_last > stat_slowest) stat_slowest = stat_now - stat_last;
+    stat_last = stat_now;
     if (g_frame_count == 1 || g_frame_count == 5 || g_frame_count == 30 || g_frame_count == 120 || (g_frame_count % 300) == 0) {
-        fprintf(stderr, "[sdl] SwapBuffers frame=%llu (%dx%d)\n",
-                (unsigned long long)g_frame_count, g_win_w, g_win_h);
+        time_t now = time(NULL);
+        struct tm tm;
+        localtime_r(&now, &tm);
+        uint32_t ms = SDL_GetTicks();
+        fprintf(stderr, "[sdl] SwapBuffers frame=%llu (%dx%d) %02d:%02d:%02d, %.2f s, %.1f fps, slowest frame %u ms\n",
+                (unsigned long long)g_frame_count, g_win_w, g_win_h, tm.tm_hour, tm.tm_min, tm.tm_sec, ms / 1000.0,
+                ms > stat_ms ? (g_frame_count - stat_frame) * 1000.0 / (ms - stat_ms) : 0.0, stat_slowest);
+        stat_ms = ms; stat_frame = g_frame_count; stat_slowest = 0;
         fflush(stderr);
     }
     uint64_t pfx_ticks = 0, swp_ticks = 0;

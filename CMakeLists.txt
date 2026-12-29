@@ -29,6 +29,7 @@ set(RUNTIME_SOURCES
     src/runtime/postfx.c
     src/runtime/launcher_ui.c
     src/runtime/dispatch.c
+    src/runtime/recomp_log.c
     src/runtime/hle_jmp.c
     src/runtime/hle_libc.c
     src/runtime/hle_sdl12.c

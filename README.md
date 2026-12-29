@@ -100,7 +100,7 @@ ps5/tools/build.sh                                      # the app itself
 ps5/tools/assemble.sh /path/to/Psychonauts /output/PPSA98128
 ```
 
-The result is a `PPSA98128` folder with the app and your game files, meant for `/data/homebrew/` on a console that can run homebrew. The log is written to `PPSA98128/data/psychonauts.log`.
+The result is a `PPSA98128` folder with the app and your game files, meant for `/data/homebrew/` on a console that can run homebrew. Each launch writes its own log to `PPSA98128/data/logs`. To have the console send logs to a PC on your home network, put the PC's address in `PPSA98128/data/log-server.txt` and run `tools/pc/log-server.ps1` on the PC. Without that file nothing is sent.
 
 ### Russian text
 

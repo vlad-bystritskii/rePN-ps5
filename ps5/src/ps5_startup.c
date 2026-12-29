@@ -11,6 +11,8 @@
 #include <ucontext.h>
 #include <unistd.h>
 
+#include "runtime/recomp_log.h"
+
 #define DATA_DIR "/app0/data"
 
 int sceSystemServiceLoadExec(const char *path, const char *const *argv);
@@ -32,7 +34,7 @@ static void crash_handler(int sig, siginfo_t *info, void *context) {
         if (frame[0] <= (uintptr_t)frame) break;
         frame = (const uintptr_t *)frame[0];
     }
-    fflush(stderr);
+    recomp_log_finish(1500);
     (void)sceSystemServiceLoadExec("exit", NULL);
     for (;;) sceKernelUsleep(100000);
 }
@@ -40,16 +42,10 @@ static void crash_handler(int sig, siginfo_t *info, void *context) {
 __attribute__((constructor)) static void ps5_startup(void) {
     mkdir(DATA_DIR, 0777);
     mkdir(DATA_DIR "/shader_cache", 0777);
-    /* dup2 приложению запрещён, поэтому меняется сам поток stderr. Прошлый журнал остаётся рядом. */
-    rename(DATA_DIR "/psychonauts.log", DATA_DIR "/psychonauts-prev.log");
-    FILE *log = fopen(DATA_DIR "/psychonauts.log", "w");
-    if (log) {
-        setvbuf(log, NULL, _IOLBF, 0);
-        stderr = log;
-        setenv("PS5_LOG_FILE", "1", 1); /* EGL не уводит stderr в klog */
-    } else {
-        sceKernelDebugOutText(0, "[psychonauts] cannot write " DATA_DIR "/psychonauts.log\n");
-    }
+    /* Журнал каждого запуска - отдельный файл; отправка на ПК - recomp_log.c, включается файлом data/log-server.txt */
+    recomp_log_open(DATA_DIR "/logs");
+    setenv("RECOMP_LOG_DIR", DATA_DIR "/logs", 1);
+    setenv("PS5_LOG_FILE", "1", 1); /* EGL не уводит stderr в klog */
     fprintf(stderr, "[ps5] start, built " __DATE__ " " __TIME__ "\n");
 
     struct sigaction action = {0};
@@ -71,6 +67,7 @@ __attribute__((constructor)) static void ps5_startup(void) {
 void catchReturnFromMain(int status) {
     fprintf(stderr, "[ps5] exit status %d\n", status);
     fflush(NULL);
+    recomp_log_finish(1000);
     (void)sceSystemServiceLoadExec("exit", NULL);
     for (;;) sceKernelUsleep(100000);
 }

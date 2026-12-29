@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include "runtime/recomp_log.h"
 #include "runtime/cpu.h"
 #include "runtime/launcher_ui.h"
 #include "runtime/memory.h"
@@ -232,6 +233,11 @@ int main(int argc, char** argv) {
     const char* default_dir = "sdmc:/switch/psychonauts";
 #else
     const char* default_dir = "game/linux";
+    const char* log_dir = getenv("RECOMP_LOG_DIR");
+#ifndef __PROSPERO__
+    if (log_dir && *log_dir) recomp_log_open(log_dir); /* PS5: opened in ps5_startup */
+#endif
+    if (log_dir && *log_dir) recomp_log_send_start();
 #endif
 
     const char* env_dir = getenv("RECOMP_GAME_DIR");
