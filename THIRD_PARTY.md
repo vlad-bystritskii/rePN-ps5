@@ -41,3 +41,14 @@ apply in addition to the project MIT license.
 - [DejaVu fonts license](https://dejavu-fonts.github.io/License.html)
 - [FFmpeg licensing](https://www.ffmpeg.org/legal.html)
 - [OpenAL Soft license](https://github.com/kcat/openal-soft/blob/master/COPYING)
+
+## PlayStation 5
+
+The PS5 build patches and statically links Mesa (Zink, RADV), an SDL2 fork from ps5-payload-dev,
+OpenAL Soft and FFmpeg, and uses the SDK from PS5_VulkanTemplate. `ps5/patches/ps5-mesa-zink.patch`
+comes from xash3d-ps5. All of them keep their own licenses. PlayStation, PS5 and DualSense are
+trademarks of Sony Interactive Entertainment.
+
+Сборка для PS5 изменяет и статически линкует Mesa (Zink, RADV), SDL2 от ps5-payload-dev, OpenAL Soft
+и FFmpeg и использует SDK из PS5_VulkanTemplate. Патч `ps5/patches/ps5-mesa-zink.patch` взят из
+xash3d-ps5. У всех свои лицензии. PlayStation, PS5 и DualSense — товарные знаки Sony Interactive Entertainment.

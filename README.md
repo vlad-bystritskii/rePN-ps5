@@ -1,96 +1,148 @@
-# PsychoSW
+<div align="center">
 
-[Русский](README.ru.md) · [GitHub Releases](https://github.com/i3sey/PsychoSW/releases)
+# rePN-ps5
 
-An unofficial static recompilation project targeting the original Nintendo Switch with a Steam Linux copy of Psychonauts.
+**Psychonauts (2005) as a native PlayStation 5 homebrew app**
 
-## Switch features
+[Русский](README.ru.md) · [Status](#status) · [Controls](#controls) · [Building](#building) · [Credits](#credits)
 
-- **Language and audio.** The launcher and quick settings support English and Russian. Game text and voice can be selected independently. With compatible local files, the launcher offers Buka's Russian dub and localized cutscenes, plus Buka or HSE/ZoG Russian text. The Steam setup below uses the original English resources. Russian localization files are supplied separately by the player.
-- **Controls.** On the default layout, B jumps, Y attacks, X uses an item, L locks on, and R/ZL/ZR activate PSI powers. The launcher can swap A/B and select Switch, Xbox, or PC button prompts when the corresponding assets are available. Press X on the profile name screen to open the Switch keyboard.
-- **Gyro and controller settings.** SixAxis aiming can activate on demand or also control the camera. The launcher offers axis inversion, a configurable stick deadzone, HD Rumble, and a subtitles toggle.
-- **Display and graphics.** Choose a 16:9 HUD and menus or the original 4:3 layout. Auto resolution uses 720p handheld and 1080p docked, with fixed modes available. Anisotropic texture filtering has Off, 8× and 16× settings. FXAA is an optional post-processing pass that smooths edges.
-- **Frame rate and quick settings.** Choose a 30 or 60 FPS cap and enable the FPS and frame-time overlay. Press **L + R + −** during gameplay to adjust common settings. The app saves settings in `RecompSettings.ini` and caches compiled shaders on the microSD card.
-- **Switch runtime.** Graphics commands run on a dedicated thread. OpenAL audio pauses when the console returns to HOME or goes to sleep and resumes when the game regains focus.
+![Raz and Oleander in Basic Braining](screenshots/basic-braining.jpg)
 
-## Switch performance
+</div>
 
-- **Overclocked CPU (1963.5 MHz)** — 57.6–59.6 FPS near the cabins at Whispering Rock in a handheld test. Performance varies with the camera angle and activity in the scene.
-- **Stock clocks** — around 40 FPS reported. A matching capture with recorded stock clocks is still pending.
+rePN-ps5 is an unofficial static recompilation port. The Linux version of Psychonauts from Steam is translated to C, then compiled for the PS5 together with a small runtime that stands in for Linux, OpenGL and SDL. It is not an emulator and it does not stream from a PC.
 
-![Gameplay at a cabin door with 62.7 FPS on the overlay](screenshots/switch-camp-cabins.jpg)
+It is based on [PsychoSW](https://github.com/i3sey/PsychoSW), the Nintendo Switch port by i3sey.
 
-The cabin-door capture shows an instantaneous 62.7 FPS (15.9 ms) during a separate test with reduced graphics effects. Clock speeds were not recorded alongside this capture.
+> [!WARNING]
+> **The port has not been run on a real PS5 yet.** It builds and packages for the console, but everything marked as tested below was tested with the same code on a PC.
 
-![Camp panorama with 39.7 FPS on the overlay](screenshots/switch-camp-panorama.jpg)
+> [!IMPORTANT]
+> There are no game files here, and no translated game code. You need your own copy of [Psychonauts on Steam](https://store.steampowered.com/app/3830/Psychonauts/).
 
-The heavier camp panorama shows 39.7 FPS (25.2 ms) in a separate 720p handheld run with the CPU at 1963.5 MHz.
+## Screenshots
 
-## Release contents
+Taken from the PC build of this port, with the optional Russian text.
 
-PsychoSW tools build the Switch NRO locally from your own Steam Linux installation. Download and extract the source package from [v0.2.0](https://github.com/i3sey/PsychoSW/releases/tag/v0.2.0), or check out this repository. The existing v0.1.0 ZIP also provides the standalone SD preparation utility for anyone who already has a compatible NRO.
+| | |
+|:---:|:---:|
+| ![Main menu](screenshots/main-menu.jpg) | ![Whispering Rock camp](screenshots/camp.jpg) |
+| Main menu | Whispering Rock |
+| ![PlayStation button prompt](screenshots/button-prompts.jpg) | ![Basic Braining](screenshots/basic-braining.jpg) |
+| PlayStation button prompts | Basic Braining |
 
-The local build uses a fresh translation of the Steam executable. The performance figures and screenshots above are from the earlier development build with additional optimizations.
+## Features
 
-## Prepare the microSD card
+- **DualSense support:** PlayStation button prompts, rumble, and trigger resistance on L2 and R2.
+- **Settings by gamepad:** the mouse-only settings pages can be used with the stick.
+- **60 FPS limit:** the game's physics is tied to the frame rate, so the port never runs faster.
+- **1080p rendering**, scaled to 4K output by the console.
+- **Russian text by Buka** as an optional extra. You supply the files.
+- **Fixes over the original recompilation:** a heap bug that crashed Waterloo World on every load, and a crash after about an hour of play.
 
-1. On Linux, install [Psychonauts on Steam](https://store.steampowered.com/app/3830/Psychonauts/) using the native Linux build. If you forced Proton in **Properties → Compatibility**, disable it and let Steam install the Linux files.
-2. In Steam, open **Properties → Installed Files → Browse**. Find the directory with `Psychonauts` (the Linux ELF executable), `PsychonautsData2.pkg`, and `WorkResource`. Use a clean Steam installation. The expected SHA-256 of `Psychonauts` is `ec674eed6dac7045b4877dd22f36aa9088e43e58d81268c3a423273f1502d445`. On Linux, run `sha256sum "/path/to/Psychonauts/Psychonauts"` to check it.
-3. On x86-64 Linux with Docker running, install Python 3, its venv module, and DejaVu Sans Bold. Open a terminal in the repository checkout and run the commands below. The first run downloads a pinned devkitPro image. The game files stay on your computer. Choose a new output directory.
+## Status
 
-   ```bash
-   python3 -m venv .venv
-   . .venv/bin/activate
-   python -m pip install capstone==4.0.2 pyelftools==0.30 Pillow
-   python tools/build_switch_sd.py --game "/path/to/Steam/steamapps/common/Psychonauts" --output sd-card
-   ```
+| What | On PC | On PS5 |
+|---|---|---|
+| Build | ✅ | ✅ |
+| All 49 levels load | ✅ | not tested |
+| Autosave, manual save, load | ✅ | not tested |
+| Cutscene playback with sound | ✅ | not tested |
+| Playing with a DualSense Edge | ✅ | not tested |
+| Settings menu by gamepad | ✅ pages open, sliders not checked | not tested |
+| Rumble and adaptive triggers | not confirmed | not tested |
+| Full playthrough | not done | not done |
 
-   If you already have a compatible NRO, you can instead run `python3 tools/prepare_switch_sd.py --game "/path/to/Psychonauts" --nro "/path/to/Psychonauts.nro" --output sd-card` from the checkout. In the v0.1.0 ZIP use `prepare_switch_sd.py` at the archive root.
+**Known issue:** pieces of the ground can be missing in Basic Braining. The cause is being investigated.
 
-4. Copy the generated `sd-card/switch/` folder to the root of the microSD card. If the card already has a `switch` directory, merge the folders and keep a backup of any existing Psychonauts saves before replacing files. The finished layout should look like this.
+## Controls
 
-   ```text
-   switch/
-   ├── Psychonauts.nro
-   └── psychonauts/
-       ├── Psychonauts
-       ├── PsychonautsData2.pkg
-       └── WorkResource/
-           ├── Sounds/
-           └── SAVEDGAMES/
-   ```
+| Button | Action |
+|---|---|
+| ✕ | Jump, confirm |
+| □ | Attack |
+| ○ | Cancel |
+| △ | Use, pick up |
+| L1 | Lock on |
+| R1 / L2 / R2 | Psi powers 1 / 2 / 3 |
+| L3 | Stats |
+| R3 | First-person view |
+| Touchpad | Choose psi powers |
+| Options | Journal and pause |
 
-5. On a Switch already configured for homebrew, hold **R** while starting an installed title to open Homebrew Menu with full application memory. Select **Psychonauts**. The Album opens Homebrew Menu in applet mode with limited memory.
-6. In the launcher select original English game text and voices. The launcher interface can use either English or Russian. Press **L + R + −** in-game for the quick settings menu. If the game fails to start, check `switch/psychonauts/recomp.log`. If sound is missing, verify that the original `.isb` files are present in `WorkResource/Sounds`.
+To turn off trigger resistance, set `adaptive_triggers=0` in `RecompSettings.ini`.
 
-### Russian text, voices, and cutscenes
+## Building
 
-The launcher supports two Russian text options and one Russian dub, by Buka. Text and voice settings are independent, so you can pair ZoG text with Buka voices or use Russian text with the original English voices.
+The build runs on x86-64 Linux. It is developed in WSL2 with Ubuntu 24.04. The scripts still assume the author's folder layout, so expect to adjust paths.
 
-1. Prepare a clean Steam Linux installation as described above. On your computer, extract each localization component into its own folder. For a Windows-only installer, apply it to a separate copy of the English PC version supported by that installer and collect the installed resources from there. Use a separate folder for each text variant so you can keep both.
-   - **Buka 2006** is available in Trup's adaptation. The guide lists separate text, audio, and video components as well as a complete bundle. [Trup's Steam Community guide](https://steamcommunity.com/sharedfiles/filedetails/?id=1563292349&l=russian)
-   - **Patched / HSE-ZoG** is the PsychoSW launcher label for the patched text slot. Choose **ZoG (XXI vek)** text in Rusik's installer. [Rusik's Steam Community guide](https://steamcommunity.com/sharedfiles/filedetails/?id=2199588804)
-   - **Buka Russian voices** use the audio component for in-game speech and the video component or complete bundle for localized cutscenes. Buka's store lists English as the language of its current Steam key. [Trup's guide](https://steamcommunity.com/sharedfiles/filedetails/?id=1563292349&l=russian) · [Buka store listing](https://shop.buka.ru/item/psychonauts)
-2. Open `switch/psychonauts/WorkResource/` on the microSD card. Copy the contents according to the table and preserve filenames and subfolders. Create the Russian directories alongside the original English resources.
+You need the native Linux version of the game. The SHA-256 of its `Psychonauts` file must be:
 
-   | Component | Files from the localization | Destination inside `WorkResource/` |
-   | --- | --- | --- |
-   | Buka text | Russian `*_StringTable*.lub` tables from `Localization/English/` or the translation's text folder | `Localization/Russian_Buka/` |
-   | ZoG text | Russian `*_StringTable*.lub` tables from the installed ZoG variant | `Localization/Russian_Patched/` |
-   | Buka fonts | Cyrillic files from the Buka pack's `Fonts/` folder | `Fonts_Russian_Buka/` |
-   | ZoG fonts | Cyrillic files from the ZoG pack's `Fonts/` folder | `Fonts_Russian_Patched/` |
-   | Buka voices | Russian `.isb` sound banks and companion files from `Sounds/` | `Sounds_Russian/` |
-   | Russian cutscenes | The localized `cutscenes/` tree with `.bik` videos and any accompanying audio | `cutscenes_Russian/`, preserving the `prerendered/` subfolder |
-
-   If your pack supplies a compatible `common_rus.ppf`, place it at `PCLevelPackFiles/common_rus.ppf`. Both Russian text options use this optional file. The port looks for standalone cutscene audio as a matching MP3, for example `cutscenes_Russian/prerendered/INTRO.mp3`.
-3. Restart the port. In the launcher choose the text variant under **Game Text & Fonts** and independently select **Russian (Buka)** under **Voice & Cutscenes**. If a text option is missing, look for `GLOBAL_StringTable.lub` directly inside the corresponding `Russian_Buka` or `Russian_Patched` folder. The voice option requires `Sounds_Russian/commonvoice.isb`. If some lines or videos still play in English, check the individual files and directory layout. The port uses the original Steam file whenever a Russian replacement is missing.
-
-## Local ELF-to-C translation
-
-Install Python dependencies in a virtual environment with `python3 -m pip install capstone pyelftools`. Use a fresh output directory so you preserve any existing generated code and manual optimizations.
-
-```bash
-python3 tools/recomp/lift.py --elf "/path/to/Psychonauts/Psychonauts" --output /path/to/lifted-c
+```text
+ec674eed6dac7045b4877dd22f36aa9088e43e58d81268c3a423273f1502d445
 ```
 
-The tool targets the Linux executable revision above. The translated code is for local use. See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY.md) for the scope of the project's MIT license.
+### PC
+
+Handy for testing without a console. The packages to install are listed at the top of the script.
+
+```bash
+tools/pc/setup-and-build.sh /path/to/Psychonauts   # translate the game and build
+tools/pc/play.sh                                   # play in a window (needs the game in ~/psy/game)
+```
+
+### PS5
+
+Do the PC build first, because it produces the translated code. [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan) and [PS5_VulkanTemplate](https://github.com/mihawk-99/PS5_VulkanTemplate) must be in `~/ps5`, with their SDKs prepared and RADV built.
+
+```bash
+ps5/tools/build-zink.sh                                 # OpenGL: Mesa Zink on RADV
+ps5/tools/build-deps.sh                                 # SDL2, OpenAL Soft, FFmpeg
+ps5/tools/build.sh                                      # the app itself
+ps5/tools/assemble.sh /path/to/Psychonauts /output/PPSA98128
+```
+
+The result is a `PPSA98128` folder with the app and your game files, meant for `/data/homebrew/` on a console that can run homebrew. The log is written to `PPSA98128/data/psychonauts.log`.
+
+### Russian text
+
+Download the text-only archive from [Trup's guide](https://steamcommunity.com/sharedfiles/filedetails/?id=1563292349), then run:
+
+```bash
+tools/pc/install-russian.sh /path/to/text_only.zip /path/to/Psychonauts
+```
+
+The port turns it on by itself. Voices stay in English.
+
+## How it works
+
+```text
+Psychonauts (Linux, x86)
+   └─ tools/recomp/lift.py ──► C code, generated locally
+                                 └─ src/runtime ──► memory, scripts, input, sound, OpenGL
+                                                      ├─ PC:  system OpenGL and SDL2
+                                                      └─ PS5: Mesa Zink ► RADV, SDL2, OpenAL Soft, FFmpeg
+```
+
+| Folder | Contents |
+|---|---|
+| `src/runtime` | Runtime shared by all platforms |
+| `ps5` | PS5 startup code, video driver, patches and build scripts |
+| `tools/pc` | PC build, play and test scripts |
+| `tools/recomp` | Translator from the game's executable to C |
+
+Working notes are in [AGENTS.md](AGENTS.md) and [PS5.md](PS5.md), in Russian. The Switch scripts from PsychoSW are still in `tools`; for Switch instructions and releases, go to [the original project](https://github.com/i3sey/PsychoSW).
+
+## Credits
+
+- [PsychoSW](https://github.com/i3sey/PsychoSW) by i3sey: the recompilation and runtime this port is built on
+- [PS5_Vulkan and PS5_VulkanTemplate](https://github.com/mihawk-99) by mihawk-99: Vulkan driver and SDK for the PS5
+- [xash3d-ps5](https://github.com/GordonProsperoMan/xash3d-ps5): the recipe and patch for Mesa Zink
+- [ps5-payload-dev](https://github.com/ps5-payload-dev): the SDL2 fork for the PS5
+- [Mesa](https://www.mesa3d.org), [OpenAL Soft](https://github.com/kcat/openal-soft) and [FFmpeg](https://ffmpeg.org)
+
+## License
+
+The original code in this repository is under the [MIT license](LICENSE). Patched and linked libraries keep their own licenses, see [THIRD_PARTY.md](THIRD_PARTY.md).
+
+Psychonauts belongs to Double Fine Productions and its rights holders. This is a fan project. It is not affiliated with or endorsed by Double Fine or Sony Interactive Entertainment.

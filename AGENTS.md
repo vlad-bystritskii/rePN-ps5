@@ -1,4 +1,4 @@
-# Psychonauts для PS5 — вход для агента
+# rePN-ps5 (Psychonauts для PS5) — вход для агента
 
 Свой порт Psychonauts (2005) на взломанную PS5. Основа — [PsychoSW](https://github.com/i3sey/PsychoSW): Linux-версия из Steam переводится в C и собирается
 с небольшой прослойкой. Подробности по геймпаду — `PS5.md`. Общий каталог PS5 и статусы — в базе владельца, `mynotes/games/ps5/jailbreak-setup.md`.
@@ -44,7 +44,7 @@ Windows, WSL2 Ubuntu 24.04 (`D:\ps5dev\ubuntu`), пользователь `dev`.
 
 | Что | Где |
 |---|---|
-| Этот репозиторий | `D:\ps5dev\repos\psychonauts-ps5` |
+| Этот репозиторий (`github.com/vlad-bystritskii/rePN-ps5`; папка на ПК со старым именем) | `D:\ps5dev\repos\psychonauts-ps5` |
 | Рабочая папка сборки (не git, переписывается) | `~/ps5/PsychoSW` |
 | Игра, Linux-версия (рабочая копия) | `~/psy/game` |
 | Игра, нетронутая, из SteamCMD | `D:\ps5dev\psychonauts-linux` |
