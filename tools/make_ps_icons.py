@@ -8,7 +8,8 @@ import struct, sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-S, N = 512, 64
+S, N = 512, 128
+FIT = 68  # the game stretches any icon over a cell about two text lines high; its own icons leave the rest of that cell empty, so do these
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 DARK, EDGE, WHITE = (28, 30, 38, 255), (150, 156, 172, 255), (245, 246, 250, 255)
 
@@ -54,6 +55,7 @@ USE = {"Joy1": "Square", "Joy2": "Cross", "Joy3": "Circle", "Joy4": "Triangle", 
        "Joy9": "Options", "Joy10": "Touchpad", "Joy11": "L3", "Joy12": "R3", "AButton": "Cross", "JumpButton": "Cross", "BButton": "Circle",
        "XButton": "Square", "MeleeButton": "Square", "YButton": "Triangle", "StartButton": "Options", "JournalButton": "Options",
        "BackButton": "Touchpad", "PowersButton": "Touchpad", "WhiteButton": "R1", "BlackButton": "L1", "LeftFlipper": "L2", "RightFlipper": "R2",
+       "Enter": "Cross", "Escape": "Circle",  # only the profile name screen shows these two
        "Joystick": "Stick", "Gamepad": "Pad", "DPad": "Dpad", "DPadUp": "Dpad_UP", "DPadDown": "Dpad_DOWN", "DPadLeft": "Dpad_LEFT", "DPadRight": "Dpad_RIGHT",
        **{k: "Stick" for k in ("JoyX", "JoyY", "JoyZ", "JoyRotX", "JoyRotY", "JoyRotZ", "JoySlider0", "JoySlider1")}}
 
@@ -66,7 +68,10 @@ def tga(im):
     return struct.pack("<3B5x4H2B", 0, 0, 2, 0, 0, N, N, 32, 8) + Image.merge("RGBA", (b, g, r, a)).tobytes()
 
 game = Path(sys.argv[1]) / "WorkResource/Textures/Icons"; out = game / "PS_Icons"; out.mkdir(exist_ok=True)
-small = {k: v.resize((N, N), Image.LANCZOS) for k, v in ICONS.items()}
+def fit(im):
+    cell = Image.new("RGBA", (N, N), (0, 0, 0, 0)); at = (N - FIT) // 2 - 2
+    cell.paste(im.resize((FIT, FIT), Image.LANCZOS), (at, at)); return cell
+small = {k: fit(v) for k, v in ICONS.items()}
 for name, im in small.items():
     (out / f"PS_{name}.dds").write_bytes(dds(im)); (out / f"PS_{name}.tga").write_bytes(tga(im))
 lines = []

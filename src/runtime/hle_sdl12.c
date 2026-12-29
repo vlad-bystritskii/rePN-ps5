@@ -1385,10 +1385,32 @@ void imp_SDL_GetKeyState(CPUContext* ctx) {
     ctx->eax = g_guest_keystate;
 }
 
+#ifndef __SWITCH__
+/* The settings pages (EWidgetMenu) know only the mouse: a widget is chosen by the cursor being over it. While one is
+ * open the left stick moves the game's cursor, the D-pad moves it slowly, and cross holds the left button. */
+static uint32_t widget_menu_mouse(int* dx, int* dy) {
+    static float rem_x, rem_y;
+    if (!mem_r32(0x086B0D08u) || recomp_overlay_is_open() || !is_virtual_nx_active()) { rem_x = rem_y = 0.0f; return 0; }
+    uint32_t vm = 0;
+    int16_t lx = 0, ly = 0;
+    sim_read_vpad(&vm, &lx, &ly, NULL, NULL);
+    float x = lx / 32767.0f, y = ly / 32767.0f, len = SDL_min(sqrtf(x * x + y * y), 1.0f);
+    const float fast = 6.0f, slow = 1.5f;
+    rem_x += x * len * fast + (((vm & VPAD_RIGHT) != 0) - ((vm & VPAD_LEFT) != 0)) * slow;
+    rem_y += y * len * fast + (((vm & VPAD_DOWN) != 0) - ((vm & VPAD_UP) != 0)) * slow;
+    *dx += (int)rem_x; rem_x -= (int)rem_x;
+    *dy += (int)rem_y; rem_y -= (int)rem_y;
+    return (vm & (recomp_settings_get()->swap_ab ? VPAD_A : VPAD_B)) ? SDL_BUTTON_LMASK : 0;
+}
+#endif
+
 void imp_SDL_GetRelativeMouseState(CPUContext* ctx) {
     int dx = 0, dy = 0;
     uint32_t buttons = SDL_GetRelativeMouseState(&dx, &dy);
     apply_gyro_to_mouse_delta(&dx, &dy);
+#ifndef __SWITCH__
+    buttons |= widget_menu_mouse(&dx, &dy);
+#endif
     uint32_t px = arg32(ctx, 0);
     uint32_t py = arg32(ctx, 1);
     if (px) mem_w32(px, (uint32_t)dx);
