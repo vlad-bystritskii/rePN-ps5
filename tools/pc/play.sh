@@ -1,9 +1,9 @@
 #!/bin/bash
-# Поиграть на ПК руками: окно WSLg, звук в колонки, видеокарта. play.sh [720p|1080p]
+# Поиграть на ПК руками: окно WSLg, звук в колонки, видеокарта. play.sh [720p|1080p|1440p|4k]
 # Сохранения остаются в ~/psy/play/.local, журналы 30 последних запусков — ~/psy/logs (~/psy/play.log — свежий). DualSense подключается к WSL сам, если по нему сделан usbipd bind;
 # без него — клавиатура и мышь.
 set -u
-case ${1:-1080p} in 720p) res=1280x720 ;; 1080p) res=1920x1080 ;; *) echo "720p или 1080p" >&2; exit 2 ;; esac
+case ${1:-1080p} in 720p) res=1280x720 ;; 1080p) res=1920x1080 ;; 1440p) res=2560x1440 ;; 4k|4K|2160p) res=3840x2160 ;; *) echo "720p, 1080p, 1440p или 4k" >&2; exit 2 ;; esac
 p=$HOME/psy/play; mkdir -p "$p"
 for f in "$HOME"/psy/game/*; do
   n=$p/$(basename -- "$f")

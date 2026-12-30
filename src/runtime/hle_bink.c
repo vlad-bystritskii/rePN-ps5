@@ -25,8 +25,8 @@ static inline uint32_t arg32(CPUContext* ctx, int idx) {
  * +0x08: Frames (uint32_t)
  * +0x0c: FrameNum (uint32_t, 1-based)
  * +0x10: LastFrameNum (uint32_t)
- * +0x14: FrameRateDiv (uint32_t)
- * +0x18: FrameRate (uint32_t)
+ * +0x14: FrameRate (uint32_t)
+ * +0x18: FrameRateDiv (uint32_t): ms per frame = Div / Rate * 1000, drives video subtitles
  * +0xd0: NumTracks (int32_t)
  */
 #define GUEST_BINK_STRUCT_SIZE 256
@@ -87,8 +87,8 @@ static void sync_guest_bink(BinkPlayer* bp) {
     mem_w32(p + 0x08u, bp->frames ? bp->frames : 1u);
     mem_w32(p + 0x0Cu, bp->frame_num);
     mem_w32(p + 0x10u, bp->frame_num);
-    mem_w32(p + 0x14u, bp->fps_den ? bp->fps_den : 1u);
-    mem_w32(p + 0x18u, bp->fps_num ? bp->fps_num : 30u);
+    mem_w32(p + 0x14u, bp->fps_num ? bp->fps_num : 30u);
+    mem_w32(p + 0x18u, bp->fps_den ? bp->fps_den : 1u);
     mem_w32(p + 0xD0u, bp->astream >= 0 ? 1u : 0u);
 }
 

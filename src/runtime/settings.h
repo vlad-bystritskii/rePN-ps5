@@ -41,7 +41,9 @@ typedef enum RecompGyroMode {
 typedef enum RecompResMode {
     RECOMP_RES_AUTO  = 0,
     RECOMP_RES_720P  = 1,
-    RECOMP_RES_1080P = 2
+    RECOMP_RES_1080P = 2,
+    RECOMP_RES_1440P = 3,
+    RECOMP_RES_2160P = 4
 } RecompResMode;
 
 typedef struct RecompSettings {

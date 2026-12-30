@@ -108,6 +108,12 @@ void recomp_resolve_target_resolution(int* out_w, int* out_h) {
     } else if (st->res_mode == RECOMP_RES_720P) {
         w = 1280;
         h = 720;
+    } else if (st->res_mode == RECOMP_RES_1440P) {
+        w = 2560;
+        h = 1440;
+    } else if (st->res_mode == RECOMP_RES_2160P) {
+        w = 3840;
+        h = 2160;
     } else {
 #ifdef __SWITCH__
         if (appletGetOperationMode() == AppletOperationMode_Console) {
@@ -115,8 +121,10 @@ void recomp_resolve_target_resolution(int* out_w, int* out_h) {
             h = 1080;
         }
 #elif defined(__PROSPERO__)
-        w = 1920;
-        h = 1080;
+        const char* ps5_res = getenv("SDL_PS5_RESOLUTION"); /* must match PS5_ScreenSize in SDL_ps5video.c */
+        int lines = ps5_res ? atoi(ps5_res) : 1080;
+        h = (lines == 2160 || lines == 1440) ? lines : 1080;
+        w = h * 16 / 9;
 #endif
     }
     if (out_w) *out_w = w;
@@ -239,10 +247,10 @@ static void ensure_sdl_guest_structs(void) {
     }
     if (!g_guest_modes_arr) {
         static const uint16_t modes[][2] = {
-            {1920, 1080}, {1280, 720}, {1024, 768}, {800, 600}, {640, 480}
+            {3840, 2160}, {2560, 1440}, {1920, 1080}, {1280, 720}, {1024, 768}, {800, 600}, {640, 480}
         };
-        g_guest_modes_arr = guest_rt_alloc(6 * 4, 16);
-        for (int i = 0; i < 5; i++) {
+        g_guest_modes_arr = guest_rt_alloc(8 * 4, 16);
+        for (int i = 0; i < 7; i++) {
             uint32_t r = guest_rt_alloc(8, 4);
             mem_w16(r + 0, 0);
             mem_w16(r + 2, 0);
@@ -250,7 +258,7 @@ static void ensure_sdl_guest_structs(void) {
             mem_w16(r + 6, modes[i][1]);
             mem_w32(g_guest_modes_arr + (uint32_t)(i * 4), r);
         }
-        mem_w32(g_guest_modes_arr + 20, 0);
+        mem_w32(g_guest_modes_arr + 28, 0);
     }
     if (!g_guest_keystate) {
         g_guest_keystate = guest_rt_alloc(512, 16);
@@ -360,10 +368,8 @@ void imp_SDL_SetVideoMode(CPUContext* ctx) {
 #else
     {
         const RecompSettings* st = recomp_settings_get();
-        if (st->res_mode == RECOMP_RES_1080P) {
-            w = 1920; h = 1080;
-        } else if (st->res_mode == RECOMP_RES_720P) {
-            w = 1280; h = 720;
+        if (st->res_mode != RECOMP_RES_AUTO) {
+            recomp_resolve_target_resolution(&w, &h);
         } else {
             if (w <= 0) w = 1280;
             if (h <= 0) h = 720;

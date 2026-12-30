@@ -304,6 +304,8 @@ static const char* label_res(RecompResMode r, bool en) {
     switch (r) {
         case RECOMP_RES_720P:  return "1280x720 (720p)";
         case RECOMP_RES_1080P: return "1920x1080 (1080p)";
+        case RECOMP_RES_1440P: return "2560x1440 (1440p)";
+        case RECOMP_RES_2160P: return "3840x2160 (4K)";
         default:               return en ? "Auto (720p Handheld / 1080p Docked)" : "Авто (720p Портатив / 1080p Док)";
     }
 }
@@ -366,14 +368,18 @@ static void cycle_icons(RecompSettings* s, int dir) {
 }
 
 static void cycle_res(RecompSettings* s, int dir) {
-    static const RecompResMode opts[3] = {
-        RECOMP_RES_AUTO, RECOMP_RES_720P, RECOMP_RES_1080P
+    static const RecompResMode opts[] = {
+        RECOMP_RES_AUTO, RECOMP_RES_720P, RECOMP_RES_1080P,
+#ifndef __SWITCH__
+        RECOMP_RES_1440P, RECOMP_RES_2160P
+#endif
     };
+    const int n = (int)(sizeof(opts) / sizeof(opts[0]));
     int cur = 0;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < n; i++) {
         if (opts[i] == s->res_mode) { cur = i; break; }
     }
-    cur = (cur + dir + 3) % 3;
+    cur = (cur + dir + n) % n;
     s->res_mode = opts[cur];
 }
 

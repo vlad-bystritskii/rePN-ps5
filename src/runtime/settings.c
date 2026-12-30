@@ -153,6 +153,12 @@ static RecompResMode parse_res(const char* v, RecompResMode def) {
     if (strcasecmp(v, "1080") == 0 || strcasecmp(v, "1080p") == 0 || strcasecmp(v, "1920x1080") == 0) {
         return RECOMP_RES_1080P;
     }
+    if (strcasecmp(v, "1440") == 0 || strcasecmp(v, "1440p") == 0 || strcasecmp(v, "2560x1440") == 0) {
+        return RECOMP_RES_1440P;
+    }
+    if (strcasecmp(v, "2160") == 0 || strcasecmp(v, "2160p") == 0 || strcasecmp(v, "4k") == 0 || strcasecmp(v, "3840x2160") == 0) {
+        return RECOMP_RES_2160P;
+    }
     return def;
 }
 
@@ -373,6 +379,8 @@ static const char* res_str(RecompResMode r) {
     switch (r) {
         case RECOMP_RES_720P:  return "720p";
         case RECOMP_RES_1080P: return "1080p";
+        case RECOMP_RES_1440P: return "1440p";
+        case RECOMP_RES_2160P: return "2160p";
         default:               return "auto";
     }
 }
