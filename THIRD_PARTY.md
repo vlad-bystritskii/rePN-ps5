@@ -46,9 +46,12 @@ apply in addition to the project MIT license.
 
 The PS5 build patches and statically links Mesa (Zink, RADV), an SDL2 fork from ps5-payload-dev,
 OpenAL Soft and FFmpeg, and uses the SDK from PS5_VulkanTemplate. `ps5/patches/ps5-mesa-zink.patch`
-comes from xash3d-ps5. All of them keep their own licenses. PlayStation, PS5 and DualSense are
+and the recipe in `ps5/tools/build-zink.sh` and `ps5/tools/link-title.sh` come from
+[xash3d-ps5](https://github.com/GordonProsperoMan/xash3d-ps5) and are under GPL-3.0-or-later (`LICENSES/GPL-3.0-or-later.txt`).
+The packaging tools of PS5_Vulkan, which the build downloads, are GPL-3.0-or-later too. All of them keep their own licenses. PlayStation, PS5 and DualSense are
 trademarks of Sony Interactive Entertainment.
 
 Сборка для PS5 изменяет и статически линкует Mesa (Zink, RADV), SDL2 от ps5-payload-dev, OpenAL Soft
-и FFmpeg и использует SDK из PS5_VulkanTemplate. Патч `ps5/patches/ps5-mesa-zink.patch` взят из
-xash3d-ps5. У всех свои лицензии. PlayStation, PS5 и DualSense — товарные знаки Sony Interactive Entertainment.
+и FFmpeg и использует SDK из PS5_VulkanTemplate. Патч `ps5/patches/ps5-mesa-zink.patch` и рецепт в
+`ps5/tools/build-zink.sh` и `ps5/tools/link-title.sh` взяты из [xash3d-ps5](https://github.com/GordonProsperoMan/xash3d-ps5), их лицензия — GPL-3.0-or-later
+(`LICENSES/GPL-3.0-or-later.txt`). Инструменты упаковки PS5_Vulkan, которые скачивает сборка, тоже под GPL-3.0-or-later. У всех свои лицензии. PlayStation, PS5 и DualSense — товарные знаки Sony Interactive Entertainment.

@@ -14,6 +14,7 @@
 #include "runtime/recomp_log.h"
 
 #define DATA_DIR "/app0/data"
+#define REPN_VERSION "0.1.0" /* менять вместе с тегом релиза */
 
 int sceSystemServiceLoadExec(const char *path, const char *const *argv);
 int sceKernelUsleep(uint32_t microseconds);
@@ -46,7 +47,7 @@ __attribute__((constructor)) static void ps5_startup(void) {
     recomp_log_open(DATA_DIR "/logs");
     setenv("RECOMP_LOG_DIR", DATA_DIR "/logs", 1);
     setenv("PS5_LOG_FILE", "1", 1); /* EGL не уводит stderr в klog */
-    fprintf(stderr, "[ps5] start, built " __DATE__ " " __TIME__ "\n");
+    fprintf(stderr, "[ps5] rePN-ps5 " REPN_VERSION " start, built " __DATE__ " " __TIME__ "\n");
 
     struct sigaction action = {0};
     action.sa_sigaction = crash_handler;

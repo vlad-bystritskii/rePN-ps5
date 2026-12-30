@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Собрать OpenGL для PS5: Mesa Zink + RADV одним деревом. Запускать в WSL от dev, после сборки pt-ps5 (она готовит SDK и инструменты Mesa).
 # Рецепт и патч - из xash3d-ps5 (vulkan/build_vulkan.sh); из патча убран блок про 120 Гц: он не ложится на новую Mesa, а игре нужно 60.
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Исходники Mesa - той же ревизии, что RADV в PS5_Vulkan.
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd); parent=${PS5_PARENT:-$HOME/ps5}; jobs=${JOBS:-16}
 vulkan=$parent/PS5_Vulkan; work=$vulkan/.deps/work; sdk=$vulkan/.deps/native/ps5-payload-sdk
 out=$parent/build/zink; src=$out/src; bld=$out/build; patch=$root/ps5/patches/ps5-mesa-zink.patch
 for f in "$work/radv-src/.revision" "$work/radv-clc-bin/mesa_clc" "$work/radv-clc-bin/vtn_bindgen2" "$sdk/.ps5-sdk-revision"; do
-  [[ -e $f ]] || { echo "нет $f - сначала собрать RADV (PS5_Vulkan/tools/build-radv.sh release)" >&2; exit 2; }
+  [[ -e $f ]] || { echo "missing $f - run ps5/tools/setup-vulkan.sh first" >&2; exit 2; }
 done
 rev=$(<"$work/radv-src/.revision"); stamp="$rev $(sha256sum < "$patch" | cut -d' ' -f1)"
 mkdir -p "$out"
@@ -17,7 +18,7 @@ if [[ ! -f $src/.stamp || $(<"$src/.stamp") != "$stamp" ]]; then
   (cd "$new" && patch -p1 --no-backup-if-mismatch < "$patch")
   rsync -rlp --checksum --delete --exclude /.stamp "$new/" "$src/"; rm -rf "$new"; echo "$stamp" > "$src/.stamp"
 fi
-export PATH="$work/radv-clc-bin:$HOME/.local/bin:$PATH" PS5_CLANG=${PS5_CLANG:-$(command -v clang)}
+export PATH="$work/radv-clc-bin:$PATH:$HOME/.local/bin" PS5_CLANG=${PS5_CLANG:-$(command -v clang)}
 if [[ ! -f $bld/build.ninja ]]; then
   printf "[constants]\nsdk = '%s'\n" "$sdk" > "$out/constants.ini"
   meson setup "$bld" "$src" --cross-file "$out/constants.ini" --cross-file "$vulkan/tooling/radv/ps5-cross.ini" \
@@ -36,4 +37,4 @@ ninja -j "$jobs" -C "$bld" src/amd/vulkan/libvulkan_radeon.a src/gallium/drivers
 cd "$bld/src/gallium/drivers/zink"; rm -f libzink_ps5.a
 mapfile -t members < <("$sdk/bin/llvm-ar" t libzink.a | grep -v 'vk_dispatch_table.c.o')
 "$sdk/bin/llvm-ar" qcs libzink_ps5.a "${members[@]}"
-echo "готово: $bld (Mesa ${rev:0:12})"; ls -la libzink_ps5.a "$bld/src/gallium/frontends/ps5egl/libps5zinkegl.a" "$bld/src/amd/vulkan/libvulkan_radeon.a"
+echo "done: $bld (Mesa ${rev:0:12})"; ls -la libzink_ps5.a "$bld/src/gallium/frontends/ps5egl/libps5zinkegl.a" "$bld/src/amd/vulkan/libvulkan_radeon.a"

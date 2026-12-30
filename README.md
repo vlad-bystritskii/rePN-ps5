@@ -37,8 +37,9 @@ Taken from the PC build of this port, with the optional Russian text.
 - **Settings by gamepad:** the mouse-only settings pages can be used with the stick.
 - **60 FPS limit:** the game's physics is tied to the frame rate, so the port never runs faster.
 - **1080p rendering**, scaled to 4K output by the console.
+- **HD mods:** replacement textures and cutscenes load from a `mods` folder, original files stay as they are.
 - **Russian text by Buka** as an optional extra. You supply the files.
-- **Fixes over the original recompilation:** a heap bug that crashed Waterloo World on every load, a crash after about an hour of play, and ground that vanished after explosions.
+- **Fixes over the original recompilation:** a heap bug that crashed Waterloo World on every load, a crash after about an hour of play, missing subtitles in prerendered cutscenes, and ground that vanished after explosions.
 
 ## Status
 
@@ -72,42 +73,61 @@ To turn off trigger resistance, set `adaptive_triggers=0` in `RecompSettings.ini
 
 ## Building
 
-The build runs on x86-64 Linux. It is developed in WSL2 with Ubuntu 24.04. The scripts still assume the author's folder layout, so expect to adjust paths.
+You build the port yourself from your own copy of the game: a ready-made app would contain Psychonauts code, so there isn't one to download. One script does everything.
 
-You need the native Linux version of the game. The SHA-256 of its `Psychonauts` file must be:
+You need:
+
+- x86-64 Ubuntu 24.04. On Windows, install it with `wsl --install Ubuntu-24.04`.
+- About 15 GB of free space on the Linux disk, and an internet connection.
+- The Linux version of Psychonauts from Steam.
+
+### 1. Get the game
+
+On Linux, install Psychonauts in Steam as the native version, without Proton. On Windows, Steam installs the wrong version, so download the Linux one with [SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD):
 
 ```text
-ec674eed6dac7045b4877dd22f36aa9088e43e58d81268c3a423273f1502d445
+steamcmd +@sSteamCmdForcePlatformType linux +force_install_dir C:\psychonauts-linux +login YOUR_STEAM_NAME +app_update 3830 validate +quit
 ```
 
-### PC
+In WSL that folder is `/mnt/c/psychonauts-linux`. The script checks that the version is right and never changes the game folder.
 
-Handy for testing without a console. The packages to install are listed at the top of the script.
+### 2. Build
+
+Keep the project on the Linux disk, for example in your home folder.
 
 ```bash
-tools/pc/setup-and-build.sh /path/to/Psychonauts   # translate the game and build
-tools/pc/play.sh                                   # play in a window (needs the game in ~/psy/game)
+./build-ps5.sh /path/to/psychonauts-linux
 ```
 
-### PS5
+The first build took about 6 minutes on a 20-thread PC.
 
-Do the PC build first, because it produces the translated code. [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan) and [PS5_VulkanTemplate](https://github.com/mihawk-99/PS5_VulkanTemplate) must be in `~/ps5`, with their SDKs prepared and RADV built.
+If packages are missing, the script stops and prints the `apt-get` command to install them. If it stops on an error, fix the cause and run it again: finished steps are skipped. Downloads and build files go to `~/ps5`; set `PS5_PARENT` to use another folder.
+
+### 3. Copy to the console
+
+The result is a `PPSA98128` folder with the app and your game files, about 5 GB. Copy all of it to `/data/homebrew/` on a console that can run homebrew. Don't share the folder, because it contains the game.
+
+Each launch writes its own log to `PPSA98128/data/logs`. If something breaks, attach the newest one to an [issue](https://github.com/vlad-bystritskii/rePN-ps5/issues). To have the console send logs to a PC on your home network, put the PC's address in `PPSA98128/data/log-server.txt` and run `tools/pc/log-server.ps1` on the PC. Without that file nothing is sent.
+
+### HD mods
+
+Put replacement files in `PPSA98128/game/mods`: textures in `mods/textures`, with the same paths as in the game, and cutscenes in `mods/cutscenes`. The [Shibanauts HD Mod](https://www.nexusmods.com/psychonauts/mods/21) was tested this way on a PC. It has not been tried on a PS5, where it may need too much memory, so start without it.
+
+### Playing on a PC
+
+This is handy for testing without a console. The packages to install are listed at the top of the first script. It adds PlayStation button icons to the game folder, so use a copy of the game in `~/psy/game`.
 
 ```bash
-ps5/tools/build-zink.sh                                 # OpenGL: Mesa Zink on RADV
-ps5/tools/build-deps.sh                                 # SDL2, OpenAL Soft, FFmpeg
-ps5/tools/build.sh                                      # the app itself
-ps5/tools/assemble.sh /path/to/Psychonauts /output/PPSA98128
+tools/pc/setup-and-build.sh ~/psy/game   # translate the game and build
+tools/pc/play.sh                         # play in a window: 720p, 1080p, 1440p or 4k
 ```
-
-The result is a `PPSA98128` folder with the app and your game files, meant for `/data/homebrew/` on a console that can run homebrew. Each launch writes its own log to `PPSA98128/data/logs`. To have the console send logs to a PC on your home network, put the PC's address in `PPSA98128/data/log-server.txt` and run `tools/pc/log-server.ps1` on the PC. Without that file nothing is sent.
 
 ### Russian text
 
-Download the text-only archive from [Trup's guide](https://steamcommunity.com/sharedfiles/filedetails/?id=1563292349), then run:
+Download the text-only archive from [Trup's guide](https://steamcommunity.com/sharedfiles/filedetails/?id=1563292349), then run this before building, on a copy of the game:
 
 ```bash
-tools/pc/install-russian.sh /path/to/text_only.zip /path/to/Psychonauts
+tools/pc/install-russian.sh /path/to/text_only.zip /path/to/copy
 ```
 
 The port turns it on by itself. Voices stay in English.
@@ -141,6 +161,6 @@ Working notes are in [AGENTS.md](AGENTS.md) and [PS5.md](PS5.md), in Russian. Th
 
 ## License
 
-The original code in this repository is under the [MIT license](LICENSE). Patched and linked libraries keep their own licenses, see [THIRD_PARTY.md](THIRD_PARTY.md).
+The original code in this repository is under the [MIT license](LICENSE). `ps5/tools/build-zink.sh`, `ps5/tools/link-title.sh` and `ps5/patches/ps5-mesa-zink.patch` are based on xash3d-ps5 and are under [GPL-3.0-or-later](LICENSES/GPL-3.0-or-later.txt). Patched and linked libraries keep their own licenses, see [THIRD_PARTY.md](THIRD_PARTY.md).
 
 Psychonauts belongs to Double Fine Productions and its rights holders. This is a fan project. It is not affiliated with or endorsed by Double Fine or Sony Interactive Entertainment.

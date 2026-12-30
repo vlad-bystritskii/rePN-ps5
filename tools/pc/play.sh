@@ -30,6 +30,6 @@ ls /dev/input/js* >/dev/null 2>&1 && echo "геймпад подключён" ||
 printf '[general]\nperiod_size=1024\nperiods=4\n' > "$HOME/psy/play-al.conf"
 export ALSOFT_CONF=$HOME/psy/play-al.conf
 export RECOMP_GAME_DIR=$p RECOMP_SKIP_LAUNCHER=1 RECOMP_RES=$res SDL_VIDEODRIVER=x11
-export GALLIUM_DRIVER=d3d12 MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA
+[ ! -e /dev/dxg ] || export GALLIUM_DRIVER=d3d12 MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA # только WSL; в обычном Linux драйвер выберется сам
 LD_PRELOAD=$so ./build-linux/psychonauts_recomp > "$log" 2>&1; rc=$?
 echo "rc=$rc, журнал $log"; exit $rc

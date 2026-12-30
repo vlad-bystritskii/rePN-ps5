@@ -5,7 +5,7 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd); parent=${PS5_PARENT:-$HOME/ps5}; out=$parent/build/psychonauts; src=$out/src
 vulkan=$parent/PS5_Vulkan; sdk=$parent/PS5_VulkanTemplate/.deps/native/ps5-payload-sdk; gen=$parent/PsychoSW/src
-[[ -f $gen/gen/recomp_00.c ]] || { echo "нет переведённого кода - сначала tools/pc/setup-and-build.sh" >&2; exit 2; }
+[[ -f $gen/gen/recomp_00.c ]] || { echo "no translated code - run tools/pc/setup-and-build.sh first" >&2; exit 2; }
 mkdir -p "$src"
 rsync -rlt --delete --exclude .git --exclude src/gen --exclude launcher_font_atlas.h "$root/" "$src/"
 rsync -rlt --delete "$gen/gen/" "$src/src/gen/"; cp -p "$gen/runtime/launcher_font_atlas.h" "$src/src/runtime/"
