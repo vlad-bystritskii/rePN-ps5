@@ -24,7 +24,7 @@ shims=(isatty getresuid getresgid dl_iterate_phdr fchown fork vfork setsid pathc
 { printf '{\n    local:\n'; printf '        %s;\n' "${shims[@]}" '__wrap_*' getargv; printf '};\n'; } > "$work/link/shims-local.map"
 for name in "${shims[@]}"; do radv_link_flags+=("--defsym=$name=ps5dl_$name"); done
 # --no-dynamic-linker: слабые имена Mesa становятся нулём, а не импортом
-"$sdk/bin/prospero-lld" "${radv_linker_script[@]}" --eh-frame-hdr --gc-sections "${radv_link_flags[@]}" --wrap=fn_082dfca9 --no-dynamic-linker \
+"$sdk/bin/prospero-lld" "${radv_linker_script[@]}" --eh-frame-hdr --gc-sections "${radv_link_flags[@]}" --wrap=fn_082dfca9 --wrap=fn_083fd216 --wrap=fn_08485136 --no-dynamic-linker \
   --version-script "$work/link/shims-local.map" --version-script "$native/app-symbols.map" --exclude-libs=ALL -u _ZTH23_mesa_glapi_tls_Context \
   -e _start -o "$work/link/llvm-pie.elf" "$work/link/obj/app_crt.o" --start-group "${objects[@]}" "${gl[@]}" --end-group \
   "$work/link/stubs/libSceAgc.so" "$work/link/stubs/libSceAgcDriver.so" "${radv_link_inputs[@]}" --as-needed "$sdk"/target/lib/*.so

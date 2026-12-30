@@ -1,10 +1,11 @@
 #!/bin/bash
 # Прогон на видеокарте WSL в отдельной папке, со звуком в файл: run-gpu.sh ИМЯ КАДРЫ ВВОД [КАДР:УРОВЕНЬ,...] [ПАПКА_СОХРАНЕНИЙ]
-# Разрешение — RES=3840x2160 (по умолчанию 1280x720). Итог: ~/psy/runs/ИМЯ/{run.log,sound.wav,frame_*.bmp,save/}. Можно запускать несколько сразу (на каждый около 1 ГБ памяти).
+# Разрешение — RES=3840x2160 (по умолчанию 1280x720), папка модов — MODS=/путь. Итог: ~/psy/runs/ИМЯ/{run.log,sound.wav,frame_*.bmp,save/}. Можно запускать несколько сразу (на каждый около 1 ГБ памяти).
 name=$1; frames=$2; r=$HOME/psy/runs/$name; [[ $name =~ ^[A-Za-z0-9_-]+$ ]] || exit 2
 rm -rf "$r"; mkdir -p "$r/game"; for f in "$HOME"/psy/game/*; do ln -s "$f" "$r/game/"; done
 rm "$r"/game/*.ini; cp "$HOME"/psy/game/*.ini "$r/game/"
 [ -z "${5:-}" ] || cp -r "$5" "$r/game/.local"
+[ -z "${MODS:-}" ] || ln -sfn "$MODS" "$r/game/mods"
 printf '[general]\ndrivers=wave\n[wave]\nfile=%s\n' "$r/sound.wav" > "$r/al.conf"
 so=$HOME/psy/crash.so; [ -f "$so" ] || gcc -shared -fPIC -o "$so" "$(dirname -- "${BASH_SOURCE[0]}")/crash.c" || exit 2
 cd "$HOME/ps5/PsychoSW" || exit 2; unset WAYLAND_DISPLAY

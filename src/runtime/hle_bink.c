@@ -228,6 +228,20 @@ void imp_BinkOpen(CPUContext* ctx) {
         snprintf(host_path, sizeof(host_path), "%s", guest_name);
     }
 
+    /* HD video from a mod: <game dir>/mods/cutscenes/<same name>, letter case does not matter. The subtitle file (.dfs)
+     * is read by the game itself from beside the original. */
+    {
+        const char* base = strrchr(host_path, '/');
+        char mod_rel[320], mod_host[1024];
+        uint8_t sig[3];
+        FILE* mf;
+        if ((size_t)snprintf(mod_rel, sizeof(mod_rel), "mods/cutscenes/%s", base ? base + 1 : host_path) < sizeof(mod_rel) &&
+            vfs_resolve_path(mod_rel, mod_host, sizeof(mod_host), false) && (mf = fopen(mod_host, "rb"))) {
+            if (fread(sig, 1, 3, mf) == 3 && (!memcmp(sig, "BIK", 3) || !memcmp(sig, "KB2", 3))) snprintf(host_path, sizeof(host_path), "%s", mod_host);
+            fclose(mf);
+        }
+    }
+
     char ff_path[1040];
     bink_to_ffmpeg_path(host_path, ff_path, sizeof(ff_path));
 
@@ -291,7 +305,7 @@ void imp_BinkOpen(CPUContext* ctx) {
         if (bfp) {
             uint8_t bhdr[12];
             if (fread(bhdr, 1, sizeof(bhdr), bfp) == sizeof(bhdr) &&
-                bhdr[0] == 'B' && bhdr[1] == 'I' && bhdr[2] == 'K') {
+                ((bhdr[0] == 'B' && bhdr[1] == 'I' && bhdr[2] == 'K') || (bhdr[0] == 'K' && bhdr[1] == 'B' && bhdr[2] == '2'))) {
                 bik_frames = (uint32_t)bhdr[8] |
                              ((uint32_t)bhdr[9] << 8) |
                              ((uint32_t)bhdr[10] << 16) |

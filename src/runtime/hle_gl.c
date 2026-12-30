@@ -1,3 +1,4 @@
+#include "texmod.h"
 #include "runtime/cpu.h"
 #include "runtime/frame_profile.h"
 #include "runtime/memory.h"
@@ -964,8 +965,66 @@ static inline const void* pbo_or_ptr(uint32_t p32) {
     return (g_bound_pbo_unpack != 0) ? (const void*)(uintptr_t)p32 : ptr32(p32);
 }
 
+/* HD textures, see texmod.h. The note is taken inside a sync call: the game's thread is waiting then. */
+static bool   g_cap_on;
+static int    g_cap_seen;
+static GLuint g_cap_tex;
+static GLenum g_cap_ifmt;
+static const RecompTexImage* g_cap_img;
+static bool   g_cap_ok;
+static inline GLuint current_bound_tex_for_target(GLenum target);
+static inline void capture_note(GLenum target, GLenum ifmt) {
+    if (__builtin_expect(!g_cap_on, 1) || target != GL_TEXTURE_2D) return;
+    GLuint tex = current_bound_tex_for_target(target);
+    if (tex && tex != g_cap_tex) { g_cap_tex = tex; g_cap_ifmt = ifmt; g_cap_seen++; }
+}
+void recomp_gl_capture_begin(void) { g_cap_on = true; g_cap_seen = 0; g_cap_tex = 0; }
+void recomp_gl_capture_end(void) { g_cap_on = false; }
+
+static void replace_captured_dir(CPUContext* c) {
+    (void)c;
+    const RecompTexImage* img = g_cap_img;
+    PFNGLCOMPRESSEDTEXIMAGE2DPROC up = pfn_glCompressedTexImage2D ? pfn_glCompressedTexImage2D : (PFNGLCOMPRESSEDTEXIMAGE2DPROC)pfn_glCompressedTexImage2DARB;
+    bool raw = img->format == RECOMP_TEX_BGRA8 || img->format == RECOMP_TEX_RGBA8;
+    if (!raw && !up) return;
+    GLenum fmt = 0x83F1u; /* DXT1 with 1-bit alpha */
+    if (img->format == RECOMP_TEX_BC1 && g_cap_ifmt == 0x83F0u) fmt = 0x83F0u; /* as the game's own: no alpha */
+    if (img->format == RECOMP_TEX_BC2) fmt = 0x83F2u;
+    if (img->format == RECOMP_TEX_BC3) fmt = 0x83F3u;
+    if (img->format == RECOMP_TEX_BC7) fmt = 0x8E8Cu;
+    GLint align = 4, row = 0;
+    if (g_bound_pbo_unpack && pfn_glBindBufferARB) pfn_glBindBufferARB(GL_PIXEL_UNPACK_BUFFER, 0);
+    if (raw) {
+        pfn_glGetIntegerv(GL_UNPACK_ALIGNMENT, &align); pfn_glGetIntegerv(GL_UNPACK_ROW_LENGTH, &row);
+        pfn_glPixelStorei(GL_UNPACK_ALIGNMENT, 4); pfn_glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    }
+    while (pfn_glGetError() != GL_NO_ERROR) {}
+    for (uint32_t i = 0; i < img->levels; i++) {
+        const RecompTexLevel* l = &img->level[i];
+        if (raw) pfn_glTexImage2D(GL_TEXTURE_2D, (GLint)i, img->opaque ? GL_RGB8 : GL_RGBA8, (GLsizei)l->w, (GLsizei)l->h, 0,
+                                  img->format == RECOMP_TEX_BGRA8 ? GL_BGRA : GL_RGBA, GL_UNSIGNED_BYTE, l->data);
+        else up(GL_TEXTURE_2D, (GLint)i, fmt, (GLsizei)l->w, (GLsizei)l->h, 0, (GLsizei)l->size, l->data);
+    }
+    pfn_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, (GLint)img->levels - 1);
+    g_cap_ok = pfn_glGetError() == GL_NO_ERROR;
+    if (raw) { pfn_glPixelStorei(GL_UNPACK_ALIGNMENT, align); pfn_glPixelStorei(GL_UNPACK_ROW_LENGTH, row); }
+    if (g_bound_pbo_unpack && pfn_glBindBufferARB) pfn_glBindBufferARB(GL_PIXEL_UNPACK_BUFFER, g_bound_pbo_unpack);
+}
+bool recomp_gl_replace_captured(CPUContext* ctx, const RecompTexImage* img) {
+    if (g_cap_seen != 1) return false;
+    g_cap_on = false;
+    GLuint prev = current_bound_tex_for_target(GL_TEXTURE_2D);
+    recomp_gl_bind_texture(GL_TEXTURE_2D, g_cap_tex);
+    g_cap_img = img; g_cap_ok = false;
+    if (g_glt_active) glq_sync_call(replace_captured_dir, ctx, "texmod");
+    else replace_captured_dir(ctx);
+    recomp_gl_bind_texture(GL_TEXTURE_2D, prev);
+    return g_cap_ok;
+}
+
 GLW_SYNC(glCompressedTexImage2D, {
     GLint level = (GLint)arg32(c,1);
+    if (level == 0) capture_note(arg32(c,0), arg32(c,2));
     if (pfn_glCompressedTexImage2D)
         pfn_glCompressedTexImage2D(arg32(c,0), level, arg32(c,2), (GLsizei)arg32(c,3),
                                    (GLsizei)arg32(c,4), (GLint)arg32(c,5), (GLsizei)arg32(c,6), pbo_or_ptr(arg32(c,7)));
@@ -974,6 +1033,7 @@ GLW_SYNC(glCompressedTexImage2D, {
 
 GLW_SYNC(glCompressedTexImage2DARB, {
     GLint level = (GLint)arg32(c,1);
+    if (level == 0) capture_note(arg32(c,0), arg32(c,2));
     if (pfn_glCompressedTexImage2DARB)
         pfn_glCompressedTexImage2DARB(arg32(c,0), level, arg32(c,2), (GLsizei)arg32(c,3),
                                       (GLsizei)arg32(c,4), (GLint)arg32(c,5), (GLsizei)arg32(c,6), pbo_or_ptr(arg32(c,7)));
@@ -1866,6 +1926,7 @@ static void glw_glTexEnvf(CPUContext* c) {
 }
 
 GLW_SYNC(glTexImage2D, {
+    if (arg32(c,1) == 0) capture_note(arg32(c,0), arg32(c,2));
     pfn_glTexImage2D(arg32(c,0), (GLint)arg32(c,1), (GLint)arg32(c,2), (GLsizei)arg32(c,3),
                      (GLsizei)arg32(c,4), (GLint)arg32(c,5), arg32(c,6), arg32(c,7), pbo_or_ptr(arg32(c,8)));
 })

@@ -14,7 +14,7 @@ endif()
 
 file(GLOB GEN_SOURCES CONFIGURE_DEPENDS ${repo}/src/gen/recomp_*.c)
 set(RUNTIME_SOURCES)
-foreach(name main memory settings widescreen postfx launcher_ui dispatch recomp_log hle_jmp hle_libc hle_sdl12 ps_pad hle_gl hle_openal hle_bink hle_steam)
+foreach(name main memory settings widescreen postfx launcher_ui dispatch recomp_log hle_jmp hle_libc hle_sdl12 ps_pad hle_gl hle_openal hle_bink hle_steam texmod)
   list(APPEND RUNTIME_SOURCES ${repo}/src/runtime/${name}.c)
 endforeach()
 set_source_files_properties(${GEN_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
