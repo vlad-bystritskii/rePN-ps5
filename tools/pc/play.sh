@@ -1,5 +1,6 @@
 #!/bin/bash
-# Поиграть на ПК руками: окно WSLg, звук в колонки, видеокарта. play.sh [720p|1080p|1440p|4k]
+# Поиграть на ПК руками: окно WSLg, звук в колонки, видеокарта. play.sh [720p|1080p|1440p|4k] [nomods]
+# Моды берутся из ~/psy/mods (textures/, cutscenes/), если папка есть; nomods — сыграть без них.
 # Сохранения остаются в ~/psy/play/.local, журналы 30 последних запусков — ~/psy/logs (~/psy/play.log — свежий). DualSense подключается к WSL сам, если по нему сделан usbipd bind;
 # без него — клавиатура и мышь.
 set -u
@@ -9,6 +10,7 @@ for f in "$HOME"/psy/game/*; do
   n=$p/$(basename -- "$f")
   case $f in *.ini) [ -f "$n" ] || cp "$f" "$n" ;; *) ln -sfn "$f" "$n" ;; esac
 done
+rm -f "$p/mods"; [ "${2:-}" = nomods ] || [ ! -d "$HOME/psy/mods" ] || ln -s "$HOME/psy/mods" "$p/mods"
 so=$HOME/psy/crash.so; [ -f "$so" ] || gcc -shared -fPIC -o "$so" "$(dirname -- "${BASH_SOURCE[0]}")/crash.c" || exit 2
 logs=$HOME/psy/logs; mkdir -p "$logs"; log=$logs/$(date +%Y%m%d-%H%M%S).log
 ls -1 "$logs"/*.log 2>/dev/null | head -n -30 | while read -r old; do rm -- "$old"; done

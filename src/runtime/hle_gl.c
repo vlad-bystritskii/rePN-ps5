@@ -973,13 +973,107 @@ static GLenum g_cap_ifmt;
 static const RecompTexImage* g_cap_img;
 static bool   g_cap_ok;
 static inline GLuint current_bound_tex_for_target(GLenum target);
-static inline void capture_note(GLenum target, GLenum ifmt) {
+
+/* The game reads some textures back (does this model need blending?) and may write into them, always at the size it
+ * knows. So the original levels of a replaced texture are kept: reads are answered from them, a write brings the
+ * original back. Touched only while the game's thread waits in a sync call, or without the GL thread. */
+typedef struct { uint32_t w, h, size; GLenum ifmt, fmt, type; bool packed; void* data; } OrigLevel;
+typedef struct OrigTex { GLuint tex; struct OrigTex* next; uint32_t levels; bool bad; OrigLevel level[RECOMP_TEX_MAX_LEVELS]; } OrigTex;
+static OrigTex* g_orig_tab[1024];
+static uint32_t g_orig_count;
+static OrigTex  g_cap_orig;
+
+static void orig_clear(OrigTex* o) {
+    for (uint32_t i = 0; i < RECOMP_TEX_MAX_LEVELS; i++) free(o->level[i].data);
+    memset(o, 0, sizeof(*o));
+}
+static OrigTex* orig_find(GLuint tex) {
+    if (__builtin_expect(!g_orig_count, 1) || !tex) return NULL;
+    OrigTex* o = g_orig_tab[tex & 1023u];
+    while (o && o->tex != tex) o = o->next;
+    return o;
+}
+static void orig_drop(GLuint tex) {
+    if (!g_orig_count) return;
+    for (OrigTex** p = &g_orig_tab[tex & 1023u]; *p; p = &(*p)->next) {
+        if ((*p)->tex != tex) continue;
+        OrigTex* o = *p;
+        *p = o->next; orig_clear(o); free(o); g_orig_count--;
+        return;
+    }
+}
+static uint32_t raw_size(uint32_t w, uint32_t h, GLenum fmt, GLenum type) {
+    uint32_t px = fmt == GL_RGBA || fmt == GL_BGRA ? 4u : fmt == GL_RGB || fmt == GL_BGR ? 3u : fmt == GL_LUMINANCE_ALPHA ? 2u :
+                  fmt == GL_LUMINANCE || fmt == GL_ALPHA ? 1u : 0u;
+    if (type == GL_UNSIGNED_SHORT_5_6_5 || type == GL_UNSIGNED_SHORT_1_5_5_5_REV || type == GL_UNSIGNED_SHORT_4_4_4_4_REV ||
+        type == GL_UNSIGNED_SHORT_4_4_4_4 || type == GL_UNSIGNED_SHORT_5_5_5_1) px = 2;
+    else if (type == GL_UNSIGNED_INT_8_8_8_8_REV || type == GL_UNSIGNED_INT_8_8_8_8) px = 4;
+    else if (type != GL_UNSIGNED_BYTE) px = 0;
+    return ((w * px + 3u) & ~3u) * h; /* rows on 4 bytes, the GL default */
+}
+/* An upload of a whole level while the game loads a texture. Anything else spoils the copy: then no replacement. */
+static void capture_level(GLenum target, uint32_t level, uint32_t w, uint32_t h, GLenum ifmt, GLenum fmt, GLenum type,
+                          bool packed, uint32_t size, const void* data, bool sub, bool whole) {
     if (__builtin_expect(!g_cap_on, 1) || target != GL_TEXTURE_2D) return;
     GLuint tex = current_bound_tex_for_target(target);
-    if (tex && tex != g_cap_tex) { g_cap_tex = tex; g_cap_ifmt = ifmt; g_cap_seen++; }
+    if (!tex) return;
+    if (!sub && level == 0 && tex != g_cap_tex) {
+        orig_clear(&g_cap_orig);
+        g_cap_tex = tex; g_cap_ifmt = ifmt; g_cap_seen++;
+    }
+    if (tex != g_cap_tex) return;
+    if (level >= RECOMP_TEX_MAX_LEVELS) { g_cap_orig.bad = true; return; }
+    OrigLevel* l = &g_cap_orig.level[level];
+    if (!sub) { free(l->data); *l = (OrigLevel){ .w = w, .h = h, .ifmt = ifmt }; }
+    else if (!whole || w != l->w || h != l->h) { g_cap_orig.bad = true; return; }
+    if (level + 1u > g_cap_orig.levels) g_cap_orig.levels = level + 1u;
+    if (!sub && !data) return;
+    if (!size || g_bound_pbo_unpack || !data) { g_cap_orig.bad = true; return; }
+    void* copy = malloc(size);
+    if (!copy) { g_cap_orig.bad = true; return; }
+    memcpy(copy, data, size);
+    free(l->data);
+    l->data = copy; l->size = size; l->fmt = fmt; l->type = type; l->packed = packed;
 }
-void recomp_gl_capture_begin(void) { g_cap_on = true; g_cap_seen = 0; g_cap_tex = 0; }
-void recomp_gl_capture_end(void) { g_cap_on = false; }
+static bool orig_keep(void) {
+    OrigTex* o = &g_cap_orig;
+    if (o->bad || !o->levels) return false;
+    for (uint32_t i = 0; i < o->levels; i++) if (!o->level[i].data) return false;
+    OrigTex* n = malloc(sizeof(*n));
+    if (!n) return false;
+    orig_drop(g_cap_tex);
+    *n = *o; n->tex = g_cap_tex; n->next = g_orig_tab[g_cap_tex & 1023u];
+    g_orig_tab[g_cap_tex & 1023u] = n; g_orig_count++;
+    memset(o, 0, sizeof(*o));
+    return true;
+}
+static bool orig_read(GLenum target, uint32_t level, bool packed, GLenum fmt, GLenum type, void* dst) {
+    OrigTex* o = target == GL_TEXTURE_2D ? orig_find(current_bound_tex_for_target(target)) : NULL;
+    if (!o) return false;
+    const OrigLevel* l = level < o->levels ? &o->level[level] : NULL;
+    if (l && dst && !g_bound_pbo_pack && l->packed == packed && (packed || (l->fmt == fmt && l->type == type))) memcpy(dst, l->data, l->size);
+    else fprintf(stderr, "[texmod] texture %u level %u: this read is not supported\n", o->tex, level);
+    return true;
+}
+/* The game writes into a replaced texture: put the original back first. */
+static void orig_restore(GLenum target) {
+    if (__builtin_expect(!g_orig_count, 1) || target != GL_TEXTURE_2D) return;
+    GLuint tex = current_bound_tex_for_target(target);
+    OrigTex* o = orig_find(tex);
+    if (!o) return;
+    if (g_bound_pbo_unpack && pfn_glBindBufferARB) pfn_glBindBufferARB(GL_PIXEL_UNPACK_BUFFER, 0);
+    for (uint32_t i = 0; i < o->levels; i++) {
+        const OrigLevel* l = &o->level[i];
+        if (!l->packed) pfn_glTexImage2D(target, (GLint)i, (GLint)l->ifmt, (GLsizei)l->w, (GLsizei)l->h, 0, l->fmt, l->type, l->data);
+        else if (pfn_glCompressedTexImage2D) pfn_glCompressedTexImage2D(target, (GLint)i, l->ifmt, (GLsizei)l->w, (GLsizei)l->h, 0, (GLsizei)l->size, l->data);
+        else if (pfn_glCompressedTexImage2DARB) pfn_glCompressedTexImage2DARB(target, (GLint)i, l->ifmt, (GLsizei)l->w, (GLsizei)l->h, 0, (GLsizei)l->size, l->data);
+    }
+    pfn_glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, (GLint)o->levels - 1);
+    if (g_bound_pbo_unpack && pfn_glBindBufferARB) pfn_glBindBufferARB(GL_PIXEL_UNPACK_BUFFER, g_bound_pbo_unpack);
+    orig_drop(tex);
+}
+void recomp_gl_capture_begin(void) { orig_clear(&g_cap_orig); g_cap_on = true; g_cap_seen = 0; g_cap_tex = 0; }
+void recomp_gl_capture_end(void) { g_cap_on = false; orig_clear(&g_cap_orig); }
 
 static void replace_captured_dir(CPUContext* c) {
     (void)c;
@@ -1011,20 +1105,22 @@ static void replace_captured_dir(CPUContext* c) {
     if (g_bound_pbo_unpack && pfn_glBindBufferARB) pfn_glBindBufferARB(GL_PIXEL_UNPACK_BUFFER, g_bound_pbo_unpack);
 }
 bool recomp_gl_replace_captured(CPUContext* ctx, const RecompTexImage* img) {
-    if (g_cap_seen != 1) return false;
     g_cap_on = false;
+    if (g_cap_seen != 1 || !orig_keep()) return false;
     GLuint prev = current_bound_tex_for_target(GL_TEXTURE_2D);
     recomp_gl_bind_texture(GL_TEXTURE_2D, g_cap_tex);
     g_cap_img = img; g_cap_ok = false;
     if (g_glt_active) glq_sync_call(replace_captured_dir, ctx, "texmod");
     else replace_captured_dir(ctx);
     recomp_gl_bind_texture(GL_TEXTURE_2D, prev);
+    if (!g_cap_ok) orig_drop(g_cap_tex);
     return g_cap_ok;
 }
 
 GLW_SYNC(glCompressedTexImage2D, {
     GLint level = (GLint)arg32(c,1);
-    if (level == 0) capture_note(arg32(c,0), arg32(c,2));
+    if (level == 0 && g_orig_count) orig_drop(current_bound_tex_for_target(arg32(c,0)));
+    capture_level(arg32(c,0), (uint32_t)level, arg32(c,3), arg32(c,4), arg32(c,2), 0, 0, true, arg32(c,6), pbo_or_ptr(arg32(c,7)), false, true);
     if (pfn_glCompressedTexImage2D)
         pfn_glCompressedTexImage2D(arg32(c,0), level, arg32(c,2), (GLsizei)arg32(c,3),
                                    (GLsizei)arg32(c,4), (GLint)arg32(c,5), (GLsizei)arg32(c,6), pbo_or_ptr(arg32(c,7)));
@@ -1033,7 +1129,8 @@ GLW_SYNC(glCompressedTexImage2D, {
 
 GLW_SYNC(glCompressedTexImage2DARB, {
     GLint level = (GLint)arg32(c,1);
-    if (level == 0) capture_note(arg32(c,0), arg32(c,2));
+    if (level == 0 && g_orig_count) orig_drop(current_bound_tex_for_target(arg32(c,0)));
+    capture_level(arg32(c,0), (uint32_t)level, arg32(c,3), arg32(c,4), arg32(c,2), 0, 0, true, arg32(c,6), pbo_or_ptr(arg32(c,7)), false, true);
     if (pfn_glCompressedTexImage2DARB)
         pfn_glCompressedTexImage2DARB(arg32(c,0), level, arg32(c,2), (GLsizei)arg32(c,3),
                                       (GLsizei)arg32(c,4), (GLint)arg32(c,5), (GLsizei)arg32(c,6), pbo_or_ptr(arg32(c,7)));
@@ -1048,6 +1145,8 @@ GLW_SYNC(glCompressedTexImage3D, {
 })
 
 GLW_SYNC(glCompressedTexSubImage2D, {
+    orig_restore(arg32(c,0));
+    capture_level(arg32(c,0), arg32(c,1), arg32(c,4), arg32(c,5), 0, 0, 0, true, arg32(c,7), pbo_or_ptr(arg32(c,8)), true, !arg32(c,2) && !arg32(c,3));
     if (pfn_glCompressedTexSubImage2D)
         pfn_glCompressedTexSubImage2D(arg32(c,0), (GLint)arg32(c,1), (GLint)arg32(c,2), (GLint)arg32(c,3),
                                       (GLsizei)arg32(c,4), (GLsizei)arg32(c,5), arg32(c,6),
@@ -1140,6 +1239,7 @@ GLW_SYNC(glDeleteTextures, {
     if (ts && n > 0) {
         for (GLsizei i = 0; i < n; i++) {
             if (ts[i] < MAX_TEX_PARAM_TRACK) g_cache_tparam_valid[ts[i]] = 0;
+            orig_drop(ts[i]);
         }
     }
     memset(g_cache_tex_valid, 0, sizeof(g_cache_tex_valid));
@@ -1455,7 +1555,7 @@ static void glw_glGenerateMipmapEXT(CPUContext* c) {
 }
 GLW_SYNC(glGetAttribLocation, { c->eax = pfn_glGetAttribLocation ? (uint32_t)pfn_glGetAttribLocation(arg32(c,0), (const GLchar*)ptr32(arg32(c,1))) : 0xFFFFFFFFu; })
 GLW_SYNC(glGetAttribLocationARB, { c->eax = pfn_glGetAttribLocationARB ? (uint32_t)pfn_glGetAttribLocationARB((GLhandleARB)arg32(c,0), (const GLcharARB*)ptr32(arg32(c,1))) : 0xFFFFFFFFu; })
-GLW_SYNC(glGetCompressedTexImage, { if (pfn_glGetCompressedTexImage) pfn_glGetCompressedTexImage(arg32(c,0), (GLint)arg32(c,1), mptr32(arg32(c,2))); })
+GLW_SYNC(glGetCompressedTexImage, { if (orig_read(arg32(c,0), arg32(c,1), true, 0, 0, mptr32(arg32(c,2)))) return; if (pfn_glGetCompressedTexImage) pfn_glGetCompressedTexImage(arg32(c,0), (GLint)arg32(c,1), mptr32(arg32(c,2))); })
 static void glw_glGetError(CPUContext* c) {
     if (g_glt_active) { c->eax = GL_NO_ERROR; return; }
     c->eax = pfn_glGetError();
@@ -1498,7 +1598,7 @@ static void glw_glGetString(CPUContext* c) {
     glw_glGetString_dir(c);
 }
 
-GLW_SYNC(glGetTexImage, { pfn_glGetTexImage(arg32(c,0), (GLint)arg32(c,1), arg32(c,2), arg32(c,3), mptr32(arg32(c,4))); })
+GLW_SYNC(glGetTexImage, { if (orig_read(arg32(c,0), arg32(c,1), false, arg32(c,2), arg32(c,3), mptr32(arg32(c,4)))) return; pfn_glGetTexImage(arg32(c,0), (GLint)arg32(c,1), arg32(c,2), arg32(c,3), mptr32(arg32(c,4))); })
 GLW_SYNC(glGetUniformLocation, { c->eax = pfn_glGetUniformLocation ? (uint32_t)pfn_glGetUniformLocation(arg32(c,0), (const GLchar*)ptr32(arg32(c,1))) : 0xFFFFFFFFu; })
 GLW_SYNC(glGetUniformLocationARB, { c->eax = pfn_glGetUniformLocationARB ? (uint32_t)pfn_glGetUniformLocationARB((GLhandleARB)arg32(c,0), (const GLcharARB*)ptr32(arg32(c,1))) : 0xFFFFFFFFu; })
 GLW_SYNC(glLinkProgram, {
@@ -1926,7 +2026,9 @@ static void glw_glTexEnvf(CPUContext* c) {
 }
 
 GLW_SYNC(glTexImage2D, {
-    if (arg32(c,1) == 0) capture_note(arg32(c,0), arg32(c,2));
+    if (arg32(c,1) == 0 && g_orig_count) orig_drop(current_bound_tex_for_target(arg32(c,0)));
+    capture_level(arg32(c,0), arg32(c,1), arg32(c,3), arg32(c,4), arg32(c,2), arg32(c,6), arg32(c,7), false,
+                  raw_size(arg32(c,3), arg32(c,4), arg32(c,6), arg32(c,7)), pbo_or_ptr(arg32(c,8)), false, true);
     pfn_glTexImage2D(arg32(c,0), (GLint)arg32(c,1), (GLint)arg32(c,2), (GLsizei)arg32(c,3),
                      (GLsizei)arg32(c,4), (GLint)arg32(c,5), arg32(c,6), arg32(c,7), pbo_or_ptr(arg32(c,8)));
 })
@@ -2023,6 +2125,9 @@ static void glw_glTexParameteri(CPUContext* c) {
 }
 
 GLW_SYNC(glTexSubImage2D, {
+    orig_restore(arg32(c,0));
+    capture_level(arg32(c,0), arg32(c,1), arg32(c,4), arg32(c,5), 0, arg32(c,6), arg32(c,7), false,
+                  raw_size(arg32(c,4), arg32(c,5), arg32(c,6), arg32(c,7)), pbo_or_ptr(arg32(c,8)), true, !arg32(c,2) && !arg32(c,3));
     pfn_glTexSubImage2D(arg32(c,0), (GLint)arg32(c,1), (GLint)arg32(c,2), (GLint)arg32(c,3),
                         (GLsizei)arg32(c,4), (GLsizei)arg32(c,5), arg32(c,6), arg32(c,7), pbo_or_ptr(arg32(c,8)));
 })
